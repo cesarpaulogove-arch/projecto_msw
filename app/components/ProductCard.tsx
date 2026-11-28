@@ -3,7 +3,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Check,
@@ -55,9 +55,21 @@ export default function ProductCard({
 
   const [imagemAtual, setImagemAtual] = useState(0);
 
+  const inicioToque = useRef<number | null>(null);
+  const movimentoToque = useRef(false);
+  const cancelarCliqueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     setImagemAtual(0);
   }, [product.id]);
+
+  useEffect(() => {
+    return () => {
+      if (cancelarCliqueTimer.current) {
+        clearTimeout(cancelarCliqueTimer.current);
+      }
+    };
+  }, []);
 
   const indiceImagem =
     galeria.length > 0
@@ -106,11 +118,7 @@ export default function ProductCard({
   const adicionarProduto = () => {
     if (!disponivel) return;
 
-    // O CarrinhoProvider é a fonte principal
-    // de gestão dos produtos do carrinho.
     adicionar(product);
-
-    // Notificar o componente pai, se necessário.
     onAdd?.(product);
   };
 
@@ -167,6 +175,55 @@ export default function ProductCard({
   };
 
   // ==========================================
+  // GESTOS DE ARRASTAMENTO (MOBILE)
+  // ==========================================
+
+  const iniciarArrastamento = (
+    event: React.TouchEvent<HTMLDivElement>
+  ) => {
+    inicioToque.current = event.touches[0].clientX;
+    movimentoToque.current = false;
+  };
+
+  const terminarArrastamento = (
+    event: React.TouchEvent<HTMLDivElement>
+  ) => {
+    if (inicioToque.current === null) return;
+
+    const distancia =
+      event.changedTouches[0].clientX -
+      inicioToque.current;
+
+    const LIMITE_ARRASTAMENTO = 40;
+
+    if (Math.abs(distancia) >= LIMITE_ARRASTAMENTO) {
+      movimentoToque.current = true;
+
+      if (galeria.length > 1) {
+        if (distancia < 0) {
+          imagemSeguinte();
+        } else {
+          imagemAnterior();
+        }
+      }
+
+      if (cancelarCliqueTimer.current) {
+        clearTimeout(cancelarCliqueTimer.current);
+      }
+
+      cancelarCliqueTimer.current = setTimeout(() => {
+        movimentoToque.current = false;
+      }, 500);
+    }
+
+    inicioToque.current = null;
+  };
+
+  const cancelarArrastamento = () => {
+    inicioToque.current = null;
+  };
+
+  // ==========================================
   // LINK DO PRODUTO
   // ==========================================
 
@@ -190,11 +247,15 @@ export default function ProductCard({
     >
       {/* IMAGEM PRINCIPAL */}
       <div
+        onTouchStart={iniciarArrastamento}
+        onTouchEnd={terminarArrastamento}
+        onTouchCancel={cancelarArrastamento}
         className="
           relative aspect-[1.8/1] w-full
           shrink-0 overflow-hidden bg-white
           sm:aspect-auto sm:h-[135px]
           lg:h-[155px]
+          touch-pan-y
         "
       >
         {galeria.length > 0 ? (
@@ -202,6 +263,12 @@ export default function ProductCard({
             <Link
               href={linkProduto}
               aria-label={`Ver detalhes de ${product.name}`}
+              onClick={(event) => {
+                if (movimentoToque.current) {
+                  event.preventDefault();
+                  movimentoToque.current = false;
+                }
+              }}
               className="absolute inset-0"
             >
               <Image
@@ -215,6 +282,7 @@ export default function ProductCard({
                   20vw
                 "
                 quality={85}
+                draggable={false}
                 className="
                   object-contain p-1
                   transition-transform duration-300
@@ -226,38 +294,46 @@ export default function ProductCard({
             {/* NAVEGAÇÃO DAS IMAGENS */}
             {galeria.length > 1 && (
               <>
+                {/* IMAGEM ANTERIOR */}
                 <button
                   type="button"
                   onClick={imagemAnterior}
                   aria-label="Imagem anterior"
                   className="
                     absolute left-1 top-1/2 z-10
-                    flex -translate-y-1/2
+                    hidden -translate-y-1/2
                     items-center justify-center
                     rounded-full bg-white/90
-                    p-0.5 text-gray-800 shadow
-                    transition hover:bg-lime-400
-                    sm:p-1.5
+                    p-1.5 text-gray-800 shadow
+                    opacity-0 transition-all duration-200
+                    hover:bg-lime-400
+                    group-hover:opacity-100
+                    group-focus-within:opacity-100
+                    sm:flex
                   "
                 >
-                  <ChevronLeft size={14} />
+                  <ChevronLeft size={16} />
                 </button>
 
+                {/* IMAGEM SEGUINTE */}
                 <button
                   type="button"
                   onClick={imagemSeguinte}
                   aria-label="Imagem seguinte"
                   className="
                     absolute right-1 top-1/2 z-10
-                    flex -translate-y-1/2
+                    hidden -translate-y-1/2
                     items-center justify-center
                     rounded-full bg-white/90
-                    p-0.5 text-gray-800 shadow
-                    transition hover:bg-lime-400
-                    sm:p-1.5
+                    p-1.5 text-gray-800 shadow
+                    opacity-0 transition-all duration-200
+                    hover:bg-lime-400
+                    group-hover:opacity-100
+                    group-focus-within:opacity-100
+                    sm:flex
                   "
                 >
-                  <ChevronRight size={14} />
+                  <ChevronRight size={16} />
                 </button>
               </>
             )}
@@ -267,7 +343,7 @@ export default function ProductCard({
             href={linkProduto}
             className="
               flex h-full items-center justify-center
-              px-1 text-center text-[9px] text-gray-400
+              px-1 text-center text-[11px] text-gray-400
               sm:text-xs
             "
           >
@@ -281,7 +357,7 @@ export default function ProductCard({
             className="
               absolute left-1 top-1 z-20
               rounded-full bg-red-600
-              px-1 py-0.5 text-[7px]
+              px-1 py-0.5 text-[9px]
               font-bold text-white
               sm:left-2 sm:top-2 sm:px-2
               sm:py-1 sm:text-[10px]
@@ -298,7 +374,7 @@ export default function ProductCard({
               absolute right-1 top-1 z-20
               flex max-w-[75%] items-center gap-0.5
               truncate rounded-full bg-green-600
-              px-1 py-0.5 text-[7px]
+              px-1 py-0.5 text-[9px]
               font-bold text-white
               sm:right-2 sm:top-2 sm:gap-1
               sm:px-2 sm:py-1 sm:text-[10px]
@@ -318,25 +394,14 @@ export default function ProductCard({
           sm:gap-0.5 sm:px-2 sm:pb-2
         "
       >
-        {/* CATEGORIA */}
-        <p
-          className="
-            truncate text-[8px] font-semibold
-            leading-3 text-cyan-600
-            sm:text-[11px] sm:leading-4
-          "
-        >
-          {product.category}
-        </p>
-
         {/* NOME */}
         <Link
           href={linkProduto}
           className="
             min-w-0 overflow-hidden
-            text-[9px] font-bold leading-[13px]
+            text-[12px] font-bold leading-[16px]
             text-gray-800 hover:text-cyan-600
-            sm:text-sm sm:leading-5
+            sm:text-[15px] sm:leading-5
           "
         >
           <h3 className="line-clamp-2 break-words">
@@ -348,7 +413,7 @@ export default function ProductCard({
         <div className="min-w-0">
           <p
             className="
-              truncate text-[10px] font-bold
+              truncate text-[12px] font-bold
               leading-4 text-[#071B2D]
               sm:text-sm sm:leading-5
             "
@@ -359,7 +424,7 @@ export default function ProductCard({
           {temPrecoAnterior && (
             <p
               className="
-                truncate text-[7px] leading-3
+                truncate text-[9px] leading-3
                 text-gray-400 line-through
                 sm:text-[10px] sm:leading-4
               "
@@ -384,7 +449,7 @@ export default function ProductCard({
                 flex h-full w-full
                 items-center justify-center
                 rounded-md bg-gray-400
-                text-[8px] font-semibold
+                text-[10px] font-semibold
                 text-white opacity-80
                 sm:rounded-lg sm:text-[11px]
               "
@@ -399,7 +464,7 @@ export default function ProductCard({
                 flex h-full w-full
                 items-center justify-center gap-0.5
                 rounded-md bg-[#071B2D]
-                text-[8px] font-semibold
+                text-[10px] font-semibold
                 text-white transition
                 hover:bg-cyan-600
                 sm:rounded-lg sm:gap-2
@@ -438,7 +503,7 @@ export default function ProductCard({
                 className="
                   flex h-full flex-1
                   items-center justify-center
-                  text-[10px] font-bold
+                  text-[12px] font-bold
                   text-[#071B2D]
                   sm:text-sm
                 "
