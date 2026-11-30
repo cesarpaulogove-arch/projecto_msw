@@ -4,6 +4,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+
 import {
   BriefcaseBusiness,
   Cpu,
@@ -22,24 +23,6 @@ export default function CompletarRegistoClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  function obterDestinoAposRegisto() {
-    const redirect = searchParams.get("redirect");
-
-    if (!redirect) return "/";
-
-    try {
-      const destino = new URL(redirect, window.location.origin);
-
-      if (destino.origin !== window.location.origin) {
-        return "/";
-      }
-
-      return `${destino.pathname}${destino.search}${destino.hash}`;
-    } catch {
-      return "/";
-    }
-  }
-
   const [nome, setNome] = useState("");
   const [telefone, setTelefone] = useState("");
   const [password, setPassword] = useState("");
@@ -51,15 +34,57 @@ export default function CompletarRegistoClient() {
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState("");
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  // ==========================================
+  // DESTINO APÓS REGISTO
+  // ==========================================
+
+  function obterDestinoAposRegisto(): string {
+    const redirect = searchParams.get("redirect");
+
+    if (!redirect) return "/";
+
+    try {
+      const destino = new URL(
+        redirect,
+        window.location.origin
+      );
+
+      if (destino.origin !== window.location.origin) {
+        return "/";
+      }
+
+      return (
+        destino.pathname +
+        destino.search +
+        destino.hash
+      );
+    } catch {
+      return "/";
+    }
+  }
+
+  // ==========================================
+  // SUBMETER REGISTO
+  // ==========================================
+
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
     setErro("");
+
+    if (loading) return;
 
     const nomeLimpo = nome.trim();
     const telefoneLimpo = telefone.replace(/[\s()-]/g, "");
 
     if (nomeLimpo.length < 2) {
       setErro("Introduz o teu nome completo.");
+      return;
+    }
+
+    if (nomeLimpo.length > 100) {
+      setErro("O nome não pode ultrapassar 100 caracteres.");
       return;
     }
 
@@ -70,8 +95,17 @@ export default function CompletarRegistoClient() {
       return;
     }
 
-    if (password.length < 8) {
-      setErro("A palavra-passe deve ter pelo menos 8 caracteres.");
+    if (password.length < 9) {
+      setErro(
+        "A palavra-passe deve ter pelo menos 9 caracteres."
+      );
+      return;
+    }
+
+    if (password.length > 128) {
+      setErro(
+        "A palavra-passe não pode ultrapassar 128 caracteres."
+      );
       return;
     }
 
@@ -102,25 +136,34 @@ export default function CompletarRegistoClient() {
       if (!response.ok || !data.success) {
         setErro(
           response.status === 401
-            ? "A autorização do Google expirou. Volta ao login e inicia novamente com o Google."
+            ? "A autorização do Google expirou. Volta ao login e inicia novamente o processo de criação de conta."
             : data.error ||
                 data.message ||
                 "Não foi possível concluir o registo. Tenta novamente."
         );
+
         return;
       }
 
-      window.dispatchEvent(new Event("msw-auth-changed"));
+      window.dispatchEvent(
+        new Event("msw-auth-changed")
+      );
 
       const destino = obterDestinoAposRegisto();
 
       router.replace(destino);
       router.refresh();
+
     } catch (error) {
-      console.error("Erro ao concluir registo:", error);
+      console.error(
+        "Erro ao concluir registo:",
+        error
+      );
+
       setErro(
         "Erro de ligação. Verifica a tua internet e tenta novamente."
       );
+
     } finally {
       setLoading(false);
     }
@@ -132,13 +175,13 @@ export default function CompletarRegistoClient() {
       {/* LADO ESQUERDO — MSW BUSINESS */}
       <section className="relative flex min-h-[500px] flex-col justify-between overflow-hidden bg-[#071B35] px-7 py-10 text-white sm:px-12 lg:min-h-screen lg:px-16 lg:py-14">
 
-        {/* Elementos decorativos */}
         <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full border border-blue-400/10" />
+
         <div className="pointer-events-none absolute -bottom-40 -left-32 h-96 w-96 rounded-full bg-blue-500/10 blur-3xl" />
 
         <div className="relative z-10">
 
-          {/* Identidade da empresa */}
+          {/* IDENTIDADE */}
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600">
               <BriefcaseBusiness size={25} />
@@ -148,13 +191,14 @@ export default function CompletarRegistoClient() {
               <h2 className="text-xl font-extrabold tracking-wide">
                 MSW <span className="text-blue-400">BUSINESS</span>
               </h2>
+
               <p className="text-xs tracking-widest text-slate-400">
                 TECNOLOGIA E INOVAÇÃO
               </p>
             </div>
           </div>
 
-          {/* Apresentação */}
+          {/* APRESENTAÇÃO */}
           <div className="mt-12 max-w-xl lg:mt-20">
             <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-4 py-2 text-xs font-semibold text-blue-300">
               <span className="h-2 w-2 rounded-full bg-blue-400" />
@@ -169,13 +213,13 @@ export default function CompletarRegistoClient() {
             </h1>
 
             <p className="mt-5 text-base leading-7 text-slate-300">
-              Somos uma empresa dedicada a fornecer produtos, conhecimentos
-              e soluções tecnológicas para impulsionar projectos, empresas
-              e residências.
+              Somos uma empresa dedicada a fornecer produtos,
+              conhecimentos e soluções tecnológicas para
+              impulsionar projectos, empresas e residências.
             </p>
           </div>
 
-          {/* Áreas de actuação */}
+          {/* ÁREAS DE ACTUAÇÃO */}
           <div className="mt-10">
             <h3 className="mb-5 text-sm font-bold uppercase tracking-widest text-blue-300">
               As nossas áreas de actuação
@@ -185,43 +229,53 @@ export default function CompletarRegistoClient() {
 
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <Cpu size={25} className="mb-3 text-blue-400" />
+
                 <h4 className="font-semibold text-white">
                   Componentes electrónicos
                 </h4>
+
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Venda de componentes e equipamentos electrónicos para
-                  projectos e aplicações tecnológicas.
+                  Venda de componentes e equipamentos electrónicos
+                  para projectos e aplicações tecnológicas.
                 </p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <Lightbulb size={25} className="mb-3 text-blue-400" />
+
                 <h4 className="font-semibold text-white">
                   Desenvolvimento de protótipos
                 </h4>
+
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Concepção e desenvolvimento de protótipos e projectos
-                  tecnológicos personalizados.
+                  Concepção e desenvolvimento de protótipos e
+                  projectos tecnológicos personalizados.
                 </p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <GraduationCap size={25} className="mb-3 text-blue-400" />
+
                 <h4 className="font-semibold text-white">
                   Formação tecnológica
                 </h4>
+
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Formação e capacitação nas áreas da electrónica e tecnologia.
+                  Formação e capacitação nas áreas da electrónica
+                  e tecnologia.
                 </p>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-white/5 p-5">
                 <HousePlug size={25} className="mb-3 text-blue-400" />
+
                 <h4 className="font-semibold text-white">
                   Instalação de soluções
                 </h4>
+
                 <p className="mt-2 text-sm leading-6 text-slate-400">
-                  Instalação de soluções tecnológicas para empresas e residências.
+                  Instalação de soluções tecnológicas para
+                  empresas e residências.
                 </p>
               </div>
 
@@ -230,19 +284,20 @@ export default function CompletarRegistoClient() {
 
           <div className="mt-8 border-l-2 border-blue-500 pl-4">
             <p className="text-sm italic leading-6 text-slate-300">
-              Transformamos necessidades em soluções através da tecnologia,
-              inovação e conhecimento.
+              Transformamos necessidades em soluções através
+              da tecnologia, inovação e conhecimento.
             </p>
           </div>
         </div>
 
-        {/* Rodapé */}
+        {/* RODAPÉ */}
         <div className="relative z-10 mt-12 flex items-center justify-between border-t border-white/10 pt-6">
           <p className="text-xs text-slate-500">
             © 2026 MSW BUSINESS. Todos os direitos reservados.
           </p>
+
           <span className="text-xs font-semibold tracking-wider text-blue-400">
-            MSW TECH
+            MSW BUSINESS
           </span>
         </div>
       </section>
@@ -265,13 +320,14 @@ export default function CompletarRegistoClient() {
             </h2>
 
             <p className="mt-3 text-sm leading-6 text-slate-500">
-              Preenche os teus dados para terminares a criação da tua conta
-              MSW TECH.
+              Preenche os teus dados para terminares a criação
+              da tua conta MSW BUSINESS.
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
 
+            {/* NOME */}
             <div>
               <label
                 htmlFor="nome"
@@ -294,6 +350,7 @@ export default function CompletarRegistoClient() {
               />
             </div>
 
+            {/* TELEFONE */}
             <div>
               <label
                 htmlFor="telefone"
@@ -318,6 +375,7 @@ export default function CompletarRegistoClient() {
               </p>
             </div>
 
+            {/* PALAVRA-PASSE */}
             <div>
               <label
                 htmlFor="password"
@@ -332,11 +390,11 @@ export default function CompletarRegistoClient() {
                   type={mostrarPassword ? "text" : "password"}
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={9}
                   maxLength={128}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  placeholder="Mínimo de 8 caracteres"
+                  placeholder="Mínimo de 9 caracteres"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 pr-12 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                 />
 
@@ -359,6 +417,7 @@ export default function CompletarRegistoClient() {
               </div>
             </div>
 
+            {/* CONFIRMAR PALAVRA-PASSE */}
             <div>
               <label
                 htmlFor="confirmarPassword"
@@ -373,7 +432,7 @@ export default function CompletarRegistoClient() {
                   type={mostrarConfirmacao ? "text" : "password"}
                   autoComplete="new-password"
                   required
-                  minLength={8}
+                  minLength={9}
                   maxLength={128}
                   value={confirmarPassword}
                   onChange={(event) =>
@@ -404,6 +463,7 @@ export default function CompletarRegistoClient() {
               </div>
             </div>
 
+            {/* ERRO */}
             {erro && (
               <div
                 role="alert"
@@ -413,6 +473,7 @@ export default function CompletarRegistoClient() {
               </div>
             )}
 
+            {/* SUBMETER */}
             <button
               type="submit"
               disabled={loading}
@@ -432,14 +493,17 @@ export default function CompletarRegistoClient() {
             </button>
           </form>
 
+          {/* INFORMAÇÃO DE SEGURANÇA */}
           <div className="mt-6 flex items-start gap-3 rounded-xl bg-slate-50 p-4">
             <CheckCircle2
               className="mt-0.5 shrink-0 text-green-600"
               size={19}
             />
+
             <p className="text-xs leading-5 text-slate-500">
-              O teu email foi autenticado pelo Google. Os teus dados serão
-              utilizados para criar a tua conta.
+              O teu email foi autenticado pelo Google.
+              Os teus dados serão utilizados para criar
+              a tua conta MSW BUSINESS.
             </p>
           </div>
 

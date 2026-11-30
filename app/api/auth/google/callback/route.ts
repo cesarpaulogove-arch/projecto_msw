@@ -11,9 +11,7 @@ import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 
 import {
-  createClientSessionToken,
   CLIENT_SESSION_COOKIE,
-  CLIENT_SESSION_DURATION,
 } from "@/lib/client-session";
 
 import {
@@ -22,8 +20,15 @@ import {
   GOOGLE_REGISTRATION_DURATION,
 } from "@/lib/google-registration";
 
+import {
+  createGoogleLoginChallengeToken,
+  GOOGLE_LOGIN_CHALLENGE_COOKIE,
+  GOOGLE_LOGIN_CHALLENGE_DURATION,
+} from "@/lib/google-login-challenge";
+
 const STATE_COOKIE = "msw_google_oauth_state";
 const REDIRECT_COOKIE = "msw_google_oauth_redirect";
+const MODE_COOKIE = "msw_google_oauth_mode";
 
 // ==========================================
 // COMPARAÇÃO SEGURA
@@ -67,7 +72,9 @@ function getGoogleClient() {
 function obterDestino(request: NextRequest): string {
   const valor = request.cookies.get(REDIRECT_COOKIE)?.value;
 
-  if (!valor) return "/";
+  if (!valor) {
+    return "/";
+  }
 
   try {
     const destino = new URL(
@@ -79,7 +86,11 @@ function obterDestino(request: NextRequest): string {
       return "/";
     }
 
-    return `${destino.pathname}${destino.search}${destino.hash}`;
+    return (
+      destino.pathname +
+      destino.search +
+      destino.hash
+    );
   } catch {
     return "/";
   }
@@ -92,6 +103,7 @@ function obterDestino(request: NextRequest): string {
 function limparCookiesOAuth(response: NextResponse) {
   response.cookies.delete(STATE_COOKIE);
   response.cookies.delete(REDIRECT_COOKIE);
+  response.cookies.delete(MODE_COOKIE);
 }
 
 // ==========================================
@@ -104,19 +116,23 @@ function redirectWithError(
 ) {
   const response = NextResponse.redirect(
     new URL(
-      `/?googleError=${encodeURIComponent(error)}`,
+      `/login?googleError=${encodeURIComponent(error)}`,
       request.url
     )
   );
 
   limparCookiesOAuth(response);
+
   response.cookies.delete(GOOGLE_REGISTRATION_COOKIE);
+  response.cookies.delete(GOOGLE_LOGIN_CHALLENGE_COOKIE);
+  response.cookies.delete(CLIENT_SESSION_COOKIE);
+  response.cookies.delete("msw_admin_session");
 
   return response;
 }
 
 // ==========================================
-// CONCLUSÃO DO REGISTO
+// PREPARAR CONCLUSÃO DO REGISTO
 // ==========================================
 
 function prepararConclusaoRegisto(
@@ -150,8 +166,49 @@ function prepararConclusaoRegisto(
   );
 
   limparCookiesOAuth(response);
+
   response.cookies.delete(CLIENT_SESSION_COOKIE);
   response.cookies.delete("msw_admin_session");
+  response.cookies.delete(GOOGLE_LOGIN_CHALLENGE_COOKIE);
+
+  return response;
+}
+
+// ==========================================
+// PREPARAR CONFIRMAÇÃO DA PALAVRA-PASSE
+// ==========================================
+
+function prepararConfirmacaoPassword(
+  request: NextRequest,
+  data: {
+    userId: string;
+    googleId: string;
+    redirect: string;
+  }
+) {
+  const token = createGoogleLoginChallengeToken(data);
+
+  const response = NextResponse.redirect(
+    new URL("/login?googlePassword=1", request.url)
+  );
+
+  response.cookies.set(
+    GOOGLE_LOGIN_CHALLENGE_COOKIE,
+    token,
+    {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: GOOGLE_LOGIN_CHALLENGE_DURATION,
+    }
+  );
+
+  limparCookiesOAuth(response);
+
+  response.cookies.delete(CLIENT_SESSION_COOKIE);
+  response.cookies.delete("msw_admin_session");
+  response.cookies.delete(GOOGLE_REGISTRATION_COOKIE);
 
   return response;
 }
@@ -161,9 +218,6 @@ function prepararConclusaoRegisto(
 // ==========================================
 
 export async function GET(request: NextRequest) {
-  // IMPORTANTE:
-  // Deve ficar fora do try/catch para permitir
-  // que o Next.js controle a interrupção do prerender.
   await connection();
 
   try {
@@ -171,16 +225,14 @@ export async function GET(request: NextRequest) {
     const returnedState = request.nextUrl.searchParams.get("state");
     const googleError = request.nextUrl.searchParams.get("error");
 
-    // 1. Verificar cancelamento do Google
+    // 1. Verificar cancelamento
     if (googleError) {
-      return redirectWithError(
-        request,
-        "cancelled"
-      );
+      return redirectWithError(request, "cancelled");
     }
 
     // 2. Validar STATE
-    const storedState = request.cookies.get(STATE_COOKIE)?.value;
+    const storedState =
+      request.cookies.get(STATE_COOKIE)?.value;
 
     if (
       !code ||
@@ -188,28 +240,29 @@ export async function GET(request: NextRequest) {
       !storedState ||
       !safeCompare(returnedState, storedState)
     ) {
-      return redirectWithError(
-        request,
-        "invalid_state"
-      );
+      return redirectWithError(request, "invalid_state");
     }
 
-    // 3. Recuperar destino
+    // 3. Validar modo de autenticação
+    const mode = request.cookies.get(MODE_COOKIE)?.value;
+
+    if (mode !== "login" && mode !== "register") {
+      return redirectWithError(request, "invalid_mode");
+    }
+
+    // 4. Recuperar destino
     const destino = obterDestino(request);
 
-    // 4. Obter tokens do Google
+    // 5. Obter tokens Google
     const client = getGoogleClient();
 
     const { tokens } = await client.getToken(code);
 
     if (!tokens.id_token) {
-      return redirectWithError(
-        request,
-        "invalid_token"
-      );
+      return redirectWithError(request, "invalid_token");
     }
 
-    // 5. Validar identidade Google
+    // 6. Validar identidade Google
     const ticket = await client.verifyIdToken({
       idToken: tokens.id_token,
       audience: process.env.GOOGLE_CLIENT_ID,
@@ -233,7 +286,7 @@ export async function GET(request: NextRequest) {
     const email = payload.email.trim().toLowerCase();
     const name = payload.name?.trim() || "Cliente Google";
 
-    // 6. Procurar utilizador pelo Google ID
+    // 7. Procurar conta associada ao Google ID
     const existingGoogleUser = await prisma.user.findUnique({
       where: {
         googleId,
@@ -249,8 +302,11 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // ======================================
+    // CONTA GOOGLE JÁ EXISTENTE
+    // ======================================
+
     if (existingGoogleUser) {
-      // 7. Verificar estado da conta
       if (
         existingGoogleUser.role !== "CLIENTE" ||
         !existingGoogleUser.active
@@ -261,11 +317,19 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // 8. Completar registo quando faltam dados
+      // Conta incompleta: só pode concluir
+      // o registo se tiver escolhido "Criar conta".
       if (
         !existingGoogleUser.phone ||
         !existingGoogleUser.password
       ) {
+        if (mode === "login") {
+          return redirectWithError(
+            request,
+            "registration_incomplete"
+          );
+        }
+
         return prepararConclusaoRegisto(request, {
           googleId,
           email: existingGoogleUser.email || email,
@@ -273,39 +337,37 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      // 9. Criar sessão do cliente
-      const sessionToken = createClientSessionToken({
-        id: existingGoogleUser.id,
-        phone: existingGoogleUser.phone,
-        email: existingGoogleUser.email,
+      // Conta completa: não permitir novo registo.
+      if (mode === "register") {
+        return redirectWithError(
+          request,
+          "account_exists"
+        );
+      }
+
+      // Login: exigir palavra-passe MSW BUSINESS.
+      // O callback NÃO cria sessão.
+      return prepararConfirmacaoPassword(request, {
+        userId: existingGoogleUser.id,
+        googleId,
+        redirect: destino,
       });
-
-      const response = NextResponse.redirect(
-        new URL(destino, request.url)
-      );
-
-      response.cookies.set(
-        CLIENT_SESSION_COOKIE,
-        sessionToken,
-        {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === "production",
-          sameSite: "lax",
-          path: "/",
-          maxAge: CLIENT_SESSION_DURATION,
-        }
-      );
-
-      limparCookiesOAuth(response);
-      response.cookies.delete(GOOGLE_REGISTRATION_COOKIE);
-      response.cookies.delete("msw_admin_session");
-
-      return response;
     }
 
-    // 10. Verificar se já existe uma conta com o email
-    // Não associar automaticamente uma conta antiga
-    // apenas porque tem o mesmo endereço de email.
+    // ======================================
+    // NÃO EXISTE CONTA ASSOCIADA AO GOOGLE
+    // ======================================
+
+    // Se escolheu entrar, não criar conta automaticamente.
+    if (mode === "login") {
+      return redirectWithError(
+        request,
+        "account_not_found"
+      );
+    }
+
+    // 8. Verificar se o email já pertence
+    // a outra conta. Não associar automaticamente.
     const existingEmailUser = await prisma.user.findUnique({
       where: {
         email,
@@ -322,7 +384,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 11. Preparar criação de uma nova conta
+    // 9. Preparar criação de nova conta Google.
+    // A conta só será criada depois de preencher
+    // o perfil e definir a palavra-passe.
     return prepararConclusaoRegisto(request, {
       googleId,
       email,

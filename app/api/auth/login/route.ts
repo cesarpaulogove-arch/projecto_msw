@@ -13,6 +13,10 @@ import {
 
 const ADMIN_SESSION_DURATION = 8 * 60 * 60;
 
+// =====================================================
+// SEGURANÇA
+// =====================================================
+
 function getSecret(): string {
   const secret = process.env.AUTH_SECRET;
 
@@ -44,7 +48,8 @@ function normalizarTelefone(phone: string): string {
 }
 
 function criarSessaoGestor(email: string): string {
-  const expiresAt = Date.now() + ADMIN_SESSION_DURATION * 1000;
+  const expiresAt =
+    Date.now() + ADMIN_SESSION_DURATION * 1000;
 
   const payload = Buffer.from(
     JSON.stringify({ email, expiresAt })
@@ -59,13 +64,24 @@ function criarSessaoGestor(email: string): string {
 
 function erro(mensagem: string, status: number) {
   return NextResponse.json(
-    { success: false, error: mensagem },
+    {
+      success: false,
+      error: mensagem,
+    },
     { status }
   );
 }
 
+// =====================================================
+// POST - AUTENTICAÇÃO
+// =====================================================
+
 export async function POST(request: NextRequest) {
   try {
+    // =================================================
+    // 1. VALIDAR PEDIDO
+    // =================================================
+
     const body = await request.json();
 
     if (
@@ -93,11 +109,6 @@ export async function POST(request: NextRequest) {
         ? body.password
         : "";
 
-    const pin =
-      typeof body.pin === "string"
-        ? body.pin
-        : "";
-
     if (email && telefone) {
       return erro(
         "Envia apenas o email ou o número de telemóvel.",
@@ -112,9 +123,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ==========================================
-    // 1. LOGIN DO GESTOR PELO .ENV
-    // ==========================================
+    // =================================================
+    // 2. LOGIN DO GESTOR PELO .ENV
+    // =================================================
 
     const gestorEmail = process.env.GESTOR_EMAIL
       ?.trim()
@@ -122,7 +133,11 @@ export async function POST(request: NextRequest) {
 
     const gestorPassword = process.env.GESTOR_PASSWORD;
 
-    if (email && gestorEmail && safeCompare(email, gestorEmail)) {
+    if (
+      email &&
+      gestorEmail &&
+      safeCompare(email, gestorEmail)
+    ) {
       if (!gestorPassword) {
         return erro(
           "GESTOR_PASSWORD não está configurada no servidor.",
@@ -138,7 +153,10 @@ export async function POST(request: NextRequest) {
       }
 
       if (password.length > 128) {
-        return erro("Palavra-passe inválida.", 400);
+        return erro(
+          "Palavra-passe inválida.",
+          400
+        );
       }
 
       if (!safeCompare(password, gestorPassword)) {
@@ -153,47 +171,52 @@ export async function POST(request: NextRequest) {
       const response = NextResponse.json({
         success: true,
         role: "GESTOR",
-        message: "Autenticação do gestor efectuada com sucesso.",
+        message:
+          "Autenticação do gestor efectuada com sucesso.",
       });
 
-      response.cookies.set("msw_admin_session", token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict",
-        path: "/",
-        maxAge: ADMIN_SESSION_DURATION,
-      });
+      response.cookies.set(
+        "msw_admin_session",
+        token,
+        {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "strict",
+          path: "/",
+          maxAge: ADMIN_SESSION_DURATION,
+        }
+      );
 
       // Limpar sessão anterior do cliente.
-      response.cookies.set(CLIENT_SESSION_COOKIE, "", {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path: "/",
-        maxAge: 0,
-      });
+      response.cookies.set(
+        CLIENT_SESSION_COOKIE,
+        "",
+        {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === "production",
+          sameSite: "lax",
+          path: "/",
+          maxAge: 0,
+        }
+      );
 
       return response;
     }
 
-    // ==========================================
-    // 2. LOGIN DO CLIENTE
-    // ==========================================
+    // =================================================
+    // 3. VALIDAR CREDENCIAIS DO CLIENTE
+    // =================================================
 
-    const usaPassword = password.length > 0;
-    const usaPinAntigo = pin.length > 0;
-
-    if (usaPassword === usaPinAntigo) {
-      return erro("Introduz a tua palavra-passe.", 400);
-    }
-
-    if (usaPassword && password.length > 128) {
-      return erro("Palavra-passe inválida.", 400);
-    }
-
-    if (usaPinAntigo && !/^\d{4}$/.test(pin)) {
+    if (!password) {
       return erro(
-        "O PIN antigo deve conter exactamente 4 dígitos.",
+        "Introduz a tua palavra-passe.",
+        400
+      );
+    }
+
+    if (password.length > 128) {
+      return erro(
+        "Palavra-passe inválida.",
         400
       );
     }
@@ -215,28 +238,21 @@ export async function POST(request: NextRequest) {
       return erro("Email inválido.", 400);
     }
 
-    if (usaPinAntigo && !telefone) {
-      return erro(
-        "O PIN antigo só pode ser utilizado com o número de telemóvel.",
-        400
-      );
-    }
-
-    // ==========================================
-    // 3. LOCALIZAR CLIENTE NO PRISMA
-    // ==========================================
+    // =================================================
+    // 4. LOCALIZAR CLIENTE NO PRISMA
+    // =================================================
 
     const cliente = await prisma.user.findUnique({
       where: email
         ? { email }
         : { phone: telefone },
+
       select: {
         id: true,
         name: true,
         phone: true,
         email: true,
         password: true,
-        pinHash: true,
         active: true,
         role: true,
       },
@@ -247,34 +263,42 @@ export async function POST(request: NextRequest) {
       !cliente.active ||
       cliente.role !== "CLIENTE"
     ) {
-      return erro("Dados de acesso incorrectos.", 401);
-    }
-
-    // ==========================================
-    // 4. VALIDAR CREDENCIAIS DO CLIENTE
-    // ==========================================
-
-    let credenciaisValidas = false;
-
-    if (usaPassword && cliente.password) {
-      credenciaisValidas = await bcrypt.compare(
-        password,
-        cliente.password
-      );
-    } else if (usaPinAntigo && cliente.pinHash) {
-      credenciaisValidas = await bcrypt.compare(
-        pin,
-        cliente.pinHash
+      return erro(
+        "Email, número de telemóvel ou palavra-passe incorrectos.",
+        401
       );
     }
+
+    // =================================================
+    // 5. VERIFICAR SE A CONTA POSSUI PALAVRA-PASSE
+    // =================================================
+
+    if (!cliente.password) {
+      return erro(
+        "Esta conta ainda não possui uma palavra-passe MSW BUSINESS configurada. Conclui primeiro o processo de registo.",
+        401
+      );
+    }
+
+    // =================================================
+    // 6. VALIDAR PALAVRA-PASSE
+    // =================================================
+
+    const credenciaisValidas = await bcrypt.compare(
+      password,
+      cliente.password
+    );
 
     if (!credenciaisValidas) {
-      return erro("Dados de acesso incorrectos.", 401);
+      return erro(
+        "Email, número de telemóvel ou palavra-passe incorrectos.",
+        401
+      );
     }
 
-    // ==========================================
-    // 5. CRIAR SESSÃO DO CLIENTE
-    // ==========================================
+    // =================================================
+    // 7. CRIAR SESSÃO DO CLIENTE
+    // =================================================
 
     const token = createClientSessionToken({
       id: cliente.id,
@@ -293,22 +317,30 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    response.cookies.set(CLIENT_SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: CLIENT_SESSION_DURATION,
-    });
+    response.cookies.set(
+      CLIENT_SESSION_COOKIE,
+      token,
+      {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: CLIENT_SESSION_DURATION,
+      }
+    );
 
     // Limpar sessão anterior do gestor.
-    response.cookies.set("msw_admin_session", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-      path: "/",
-      maxAge: 0,
-    });
+    response.cookies.set(
+      "msw_admin_session",
+      "",
+      {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/",
+        maxAge: 0,
+      }
+    );
 
     return response;
 

@@ -85,7 +85,6 @@ export function temPromocao(
   const precoAntigo = Number(produto.oldPrice);
 
   return (
-    produto.promotion === true &&
     produto.oldPrice !== null &&
     Number.isFinite(precoAtual) &&
     Number.isFinite(precoAntigo) &&

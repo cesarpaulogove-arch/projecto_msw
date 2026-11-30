@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -146,11 +147,10 @@ export default function FinalizarEncomendaPage() {
   const [sessaoCliente, setSessaoCliente] = useState(false);
   const [aCarregarSessao, setACarregarSessao] = useState(true);
 
-
   const TAXAS_ENTREGA = {
-  MAPUTO: 400,
-  MATOLA: 900,
-} as const;
+    MAPUTO: 400,
+    MATOLA: 900,
+  } as const;
 
   // ===================================================
   // CARREGAR DADOS DA CONTA
@@ -280,17 +280,20 @@ export default function FinalizarEncomendaPage() {
   const subtotalComDescontoSelecionado = Number(totalSelecionado);
 
   const taxaEntregaSelecionada = zonaEntrega
-  ? TAXAS_ENTREGA[zonaEntrega]
-  : 0;
+    ? TAXAS_ENTREGA[zonaEntrega]
+    : 0;
 
-const totalFinalSelecionado =
-  subtotalComDescontoSelecionado + taxaEntregaSelecionada;
+  const totalFinalSelecionado =
+    subtotalComDescontoSelecionado + taxaEntregaSelecionada;
 
   const descontoTotalSelecionado = Math.max(
     0,
     subtotalOriginalSelecionado -
       subtotalComDescontoSelecionado
   );
+
+  const temDescontoSelecionado =
+    descontoTotalSelecionado > 0;
 
   // ===================================================
   // DISPONIBILIDADE
@@ -483,7 +486,6 @@ const totalFinalSelecionado =
 
   // ===================================================
   // PRODUTOS ALTERNATIVOS
-  // Usados se a API não devolver a lista de produtos.
   // ===================================================
 
   function obterProdutosDoCarrinho(): ProdutoEncomendaPDF[] {
@@ -522,7 +524,6 @@ const totalFinalSelecionado =
 
     setErro("");
 
-    // Validar carrinho
     if (itensSelecionados.length === 0) {
       setErro(
         "Selecciona pelo menos um produto para encomendar."
@@ -537,7 +538,6 @@ const totalFinalSelecionado =
       return;
     }
 
-    // Validar cliente
     if (!nome.trim() || !telefone.trim()) {
       setErro("Preenche o nome e o número de telefone.");
       return;
@@ -569,10 +569,8 @@ const totalFinalSelecionado =
       return;
     }
 
-    // Activar bloqueio de submissão
     setAEnviar(true);
 
-    // Guardar os produtos antes do pedido
     const produtosEncomendados = itensSelecionados.map(
       (item) => item.produto.id
     );
@@ -608,7 +606,6 @@ const totalFinalSelecionado =
 
           district: zonaEntrega || undefined,
 
-          // Os preços são calculados no servidor.
           items: itensSelecionados.map((item) => ({
             productId: item.produto.id,
             quantity: item.quantidade,
@@ -630,7 +627,6 @@ const totalFinalSelecionado =
         );
       }
 
-      // A API deve devolver uma referência e o total.
       const referenciaServidor =
         dados.orderNumber ||
         dados.encomenda?.referencia ||
@@ -641,10 +637,6 @@ const totalFinalSelecionado =
           "O servidor confirmou a operação, mas não devolveu a referência da encomenda. Verifica a lista de encomendas antes de tentares novamente."
         );
       }
-
-      // =================================================
-      // NORMALIZAR DADOS DEVOLVIDOS PELA API
-      // =================================================
 
       const dadosEncomenda = dados.encomenda || {};
 
@@ -702,10 +694,6 @@ const totalFinalSelecionado =
         zonaEntrega ??
         null;
 
-      // =================================================
-      // CONSTRUIR ENCOMENDA
-      // =================================================
-
       const encomendaFinal = {
         ...dadosEncomenda,
 
@@ -741,10 +729,8 @@ const totalFinalSelecionado =
         produtos: produtosPDF,
       } as EncomendaCriada;
 
-      // Mostrar o ecrã de sucesso
       setEncomenda(encomendaFinal);
 
-      // Remover apenas os produtos que foram encomendados.
       produtosEncomendados.forEach((produtoId) => {
         remover(produtoId);
       });
@@ -754,7 +740,7 @@ const totalFinalSelecionado =
       setErro(
         error instanceof Error
           ? error.message
-          : "Ocorreu um erro ao confirmar a encomenda."
+          : "Ocorreu um erro ao confirmar o pedido."
       );
     } finally {
       setAEnviar(false);
@@ -789,51 +775,58 @@ const totalFinalSelecionado =
   // ===================================================
 
   if (encomenda) {
+    const temDescontoEncomenda =
+      Number(encomenda.descontoTotal) > 0;
+
     return (
       <main className="min-h-screen bg-gray-50 px-4 py-16">
         <div className="mx-auto max-w-xl rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
           <CheckCircle2 className="mx-auto h-16 w-16 text-green-600" />
 
           <h1 className="mt-5 text-2xl font-black text-[#071B2D]">
-             Compra realizada com sucesso!
+            Compra realizada com sucesso!
           </h1>
 
           <p className="mt-3 text-gray-600">
-           A tua compra foi concluída com sucesso. Obrigado pela preferência!
+            A tua compra foi concluída com sucesso. Obrigado pela preferência!
           </p>
 
           <div className="mt-6 rounded-xl bg-gray-50 p-5 text-left">
             <p className="text-sm text-gray-500">
-              Referência da compra
+              Referência do pedido
             </p>
 
             <p className="mt-1 text-xl font-black text-cyan-700">
               {encomenda.referencia}
             </p>
 
-            <div className="mt-5 flex justify-between gap-3 text-sm">
-              <span className="text-gray-600">
-                Valor sem desconto
-              </span>
+            {temDescontoEncomenda && (
+              <>
+                <div className="mt-5 flex justify-between gap-3 text-sm">
+                  <span className="text-gray-600">
+                    Valor sem desconto
+                  </span>
 
-             <span className="font-semibold text-gray-700">
-                Total de compra (incluindo entrega)
-              </span>
-            </div>
+                  <span className="font-semibold text-gray-700">
+                    {formatarPreco(encomenda.subtotalOriginal)}
+                  </span>
+                </div>
 
-            <div className="mt-2 flex justify-between gap-3 text-sm">
-              <span className="text-gray-600">
-                Desconto total
-              </span>
+                <div className="mt-2 flex justify-between gap-3 text-sm">
+                  <span className="text-gray-600">
+                    Desconto total
+                  </span>
 
-              <span className="font-bold text-green-700">
-                - {formatarPreco(encomenda.descontoTotal)}
-              </span>
-            </div>
+                  <span className="font-bold text-green-700">
+                    - {formatarPreco(encomenda.descontoTotal)}
+                  </span>
+                </div>
+              </>
+            )}
 
             <div className="mt-3 flex justify-between gap-3 border-t border-gray-200 pt-3 text-sm">
               <span className="font-semibold text-gray-700">
-                Total dos produtos (incluindo entrega)
+                Total do pedido
               </span>
 
               <span className="text-xl font-black text-[#071B2D]">
@@ -1215,8 +1208,6 @@ const totalFinalSelecionado =
                       </h2>
 
                       <div className="space-y-5">
-                        {/* TIPO */}
-
                         <div>
                           <label className="mb-3 block text-sm font-semibold text-gray-700">
                             Tipo de cliente *
@@ -1525,7 +1516,7 @@ const totalFinalSelecionado =
                                   Maputo
                                 </p>
 
-                               <p className="mt-1 text-sm font-semibold text-cyan-700">
+                                <p className="mt-1 text-sm font-semibold text-cyan-700">
                                   {formatarPreco(TAXAS_ENTREGA.MAPUTO)}
                                 </p>
                               </button>
@@ -1543,9 +1534,9 @@ const totalFinalSelecionado =
                                   Matola
                                 </p>
 
-                             <p className="mt-1 text-sm font-semibold text-cyan-700">
-                                {formatarPreco(TAXAS_ENTREGA.MATOLA)}
-                              </p>
+                                <p className="mt-1 text-sm font-semibold text-cyan-700">
+                                  {formatarPreco(TAXAS_ENTREGA.MATOLA)}
+                                </p>
                               </button>
                             </div>
                           </div>
@@ -1619,12 +1610,12 @@ const totalFinalSelecionado =
                             </p>
                           </div>
 
-                        <p className="text-xs text-gray-500">
-                          Maputo: {formatarPreco(TAXAS_ENTREGA.MAPUTO)}.
-                          Matola: {formatarPreco(TAXAS_ENTREGA.MATOLA)}.
-                          A taxa aplicável será calculada automaticamente
-                          de acordo com a zona seleccionada.
-                        </p>
+                          <p className="text-xs text-gray-500">
+                            Maputo: {formatarPreco(TAXAS_ENTREGA.MAPUTO)}.
+                            Matola: {formatarPreco(TAXAS_ENTREGA.MATOLA)}.
+                            A taxa aplicável será calculada automaticamente
+                            de acordo com a zona seleccionada.
+                          </p>
                         </div>
                       )}
                     </section>
@@ -1659,11 +1650,11 @@ const totalFinalSelecionado =
                 )}
             </div>
 
-            {/* RESUMO DA ENCOMENDA */}
+            {/* RESUMO DO PEDIDO */}
 
             <aside className="h-fit rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:sticky lg:top-6">
               <h2 className="mb-6 text-xl font-bold text-[#071B2D]">
-                Resumo da encomenda
+                Resumo do pedido
               </h2>
 
               <div className="max-h-[420px] space-y-5 overflow-y-auto">
@@ -1749,7 +1740,7 @@ const totalFinalSelecionado =
 
                         {/* QUANTIDADE */}
 
-                        <div className="mt-3 flex items-center gap-2">
+                        <div className="mt-3 flex items-center gap-3">
                           <button
                             type="button"
                             onClick={() =>
@@ -1759,13 +1750,26 @@ const totalFinalSelecionado =
                               )
                             }
                             disabled={item.quantidade <= 1}
-                            className="rounded-lg border p-1.5 disabled:opacity-40"
+                            className="
+                              flex h-11 w-11 shrink-0
+                              items-center justify-center
+                              rounded-xl border-2 border-[#071B2D]
+                              bg-white text-[#071B2D]
+                              shadow-sm transition-all
+                              hover:bg-gray-100
+                              active:scale-95
+                              disabled:cursor-not-allowed
+                              disabled:border-gray-300
+                              disabled:bg-gray-100
+                              disabled:text-gray-400
+                              sm:h-10 sm:w-10
+                            "
                             aria-label="Diminuir quantidade"
                           >
-                            <Minus size={14} />
+                            <Minus size={21} strokeWidth={3} />
                           </button>
 
-                          <span className="min-w-6 text-center text-sm font-bold">
+                          <span className="flex min-w-8 items-center justify-center text-lg font-black text-[#071B2D]">
                             {item.quantidade}
                           </span>
 
@@ -1777,20 +1781,37 @@ const totalFinalSelecionado =
                                 item.quantidade + 1
                               )
                             }
-                            disabled={!item.produto.inStock}
-                            className="rounded-lg border p-1.5 disabled:opacity-40"
+                            disabled={
+                              !item.produto.inStock ||
+                              item.quantidade >= 99
+                            }
+                            className="
+                              flex h-11 w-11 shrink-0
+                              items-center justify-center
+                              rounded-xl border-2 border-[#071B2D]
+                              bg-[#071B2D] text-white
+                              shadow-sm transition-all
+                              hover:border-cyan-600
+                              hover:bg-cyan-600
+                              active:scale-95
+                              disabled:cursor-not-allowed
+                              disabled:border-gray-300
+                              disabled:bg-gray-300
+                              disabled:text-gray-500
+                              sm:h-10 sm:w-10
+                            "
                             aria-label="Aumentar quantidade"
                           >
-                            <Plus size={14} />
+                            <Plus size={21} strokeWidth={3} />
                           </button>
 
                           <button
                             type="button"
                             onClick={() => remover(item.produto.id)}
-                            className="ml-auto rounded-lg p-1.5 text-red-500 hover:bg-red-50"
+                            className="ml-auto flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-red-600 transition hover:bg-red-50 active:scale-95"
                             aria-label="Remover produto"
                           >
-                            <Trash2 size={16} />
+                            <Trash2 size={19} />
                           </button>
                         </div>
                       </div>
@@ -1802,30 +1823,32 @@ const totalFinalSelecionado =
               {/* TOTAIS */}
 
               <div className="mt-6 space-y-3">
-                <div className="flex justify-between gap-3 text-sm text-gray-600">
-                  <span>Valor sem desconto</span>
+                {temDescontoSelecionado && (
+                  <>
+                    <div className="flex justify-between gap-3 text-sm text-gray-600">
+                      <span>Valor sem desconto</span>
 
-                  <span className="text-right">
-                    {formatarPreco(subtotalOriginalSelecionado)}
-                  </span>
-                </div>
+                      <span className="text-right">
+                        {formatarPreco(subtotalOriginalSelecionado)}
+                      </span>
+                    </div>
 
-                {descontoTotalSelecionado > 0 && (
-                  <div className="flex justify-between gap-3 text-sm">
-                    <span className="font-medium text-green-700">
-                      Desconto total
-                    </span>
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="font-medium text-green-700">
+                        Desconto total
+                      </span>
 
-                    <span className="font-bold text-green-700">
-                      - {formatarPreco(descontoTotalSelecionado)}
-                    </span>
-                  </div>
+                      <span className="font-bold text-green-700">
+                        - {formatarPreco(descontoTotalSelecionado)}
+                      </span>
+                    </div>
+                  </>
                 )}
 
                 <div className="flex justify-between gap-3 text-sm text-gray-600">
-                  <span>Subtotal com desconto</span>
+                  <span>Total dos produtos</span>
 
-                  <span className="text-right">
+                  <span className="text-right font-semibold">
                     {formatarPreco(subtotalComDescontoSelecionado)}
                   </span>
                 </div>
@@ -1833,7 +1856,7 @@ const totalFinalSelecionado =
                 <div className="flex justify-between gap-3 text-sm text-gray-600">
                   <span>Entrega</span>
 
-                  <span className="font-semibold text-right">
+                  <span className="text-right font-semibold">
                     {!zonaEntrega
                       ? "Não solicitada"
                       : formatarPreco(TAXAS_ENTREGA[zonaEntrega])}
@@ -1843,7 +1866,7 @@ const totalFinalSelecionado =
                 <div className="border-t border-gray-200 pt-4">
                   <div className="flex items-center justify-between gap-3">
                     <span className="font-bold text-[#071B2D]">
-                      Total da encomenda
+                      Total do pedido
                     </span>
 
                     <span className="text-xl font-black text-cyan-700">
@@ -1851,7 +1874,7 @@ const totalFinalSelecionado =
                     </span>
                   </div>
 
-                  {descontoTotalSelecionado > 0 && (
+                  {temDescontoSelecionado && (
                     <p className="mt-2 text-xs font-semibold text-green-700">
                       Estás a poupar{" "}
                       {formatarPreco(descontoTotalSelecionado)} nesta compra.

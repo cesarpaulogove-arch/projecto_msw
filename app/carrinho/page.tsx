@@ -30,7 +30,6 @@ export default function CarrinhoPage() {
     selecionarTodos,
     todosSelecionados,
     totalSelecionado,
-    quantidadeSelecionada,
     subtotalOriginal,
     descontoTotal,
     limpar,
@@ -83,12 +82,6 @@ export default function CarrinhoPage() {
           <h1 className="mt-4 text-3xl font-black text-[#071B2D]">
             Meu carrinho
           </h1>
-
-          <p className="mt-1 text-sm text-gray-500">
-            {quantidadeSelecionada} unidade(s) seleccionada(s)
-            {" · "}
-            {itens.length} produto(s) no carrinho
-          </p>
         </div>
 
         {/* CARRINHO VAZIO */}
@@ -245,14 +238,11 @@ export default function CarrinhoPage() {
 
                     {/* INFORMAÇÕES */}
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-cyan-600">
-                        {produto.category}
-                      </p>
 
                       <Link
                         href={linkProduto}
                         onClick={(e) => e.stopPropagation()}
-                        className="mt-1 block font-bold text-[#071B2D] transition hover:text-cyan-600"
+                        className="block font-bold text-[#071B2D] transition hover:text-cyan-600"
                       >
                         {produto.name}
                       </Link>
@@ -276,31 +266,12 @@ export default function CarrinhoPage() {
                         )}
                       </div>
 
-                      {temDescontoProduto && (
-                        <p className="mt-1 text-xs font-semibold text-green-600">
-                          <TrendingDown
-                            size={13}
-                            className="mr-1 inline"
-                          />
-                          Poupa {formatarPreco(poupancaProduto)}
-                          {" "}neste produto
-                          {item.quantidade > 1
-                            ? ` (${item.quantidade} unidades)`
-                            : ""}
+                      {/* INDISPONIBILIDADE */}
+                      {!produto.inStock && (
+                        <p className="mt-2 text-xs font-medium text-red-500">
+                          Indisponível
                         </p>
                       )}
-
-                      <p
-                        className={`mt-2 text-xs font-medium ${
-                          produto.inStock
-                            ? "text-green-600"
-                            : "text-red-500"
-                        }`}
-                      >
-                        {produto.inStock
-                          ? "Disponível"
-                          : "Indisponível"}
-                      </p>
 
                       <Link
                         href={linkProduto}
@@ -319,7 +290,7 @@ export default function CarrinhoPage() {
 
                     {/* QUANTIDADE */}
                     <div
-                      className="flex items-center gap-3"
+                      className="flex items-center gap-3 sm:gap-2"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -331,13 +302,26 @@ export default function CarrinhoPage() {
                             item.quantidade - 1
                           )
                         }
-                        className="rounded-lg border p-2 transition hover:bg-gray-100 disabled:opacity-40"
+                        className="
+                          flex h-11 w-11 shrink-0
+                          items-center justify-center
+                          rounded-xl border-2 border-[#071B2D]
+                          bg-white text-[#071B2D]
+                          shadow-sm transition-all
+                          hover:bg-gray-100
+                          active:scale-95
+                          disabled:cursor-not-allowed
+                          disabled:border-gray-300
+                          disabled:bg-gray-100
+                          disabled:text-gray-400
+                          sm:h-9 sm:w-9
+                        "
                         aria-label="Diminuir quantidade"
                       >
-                        <Minus size={16} />
+                        <Minus size={21} strokeWidth={3} />
                       </button>
 
-                      <span className="min-w-5 text-center font-bold">
+                      <span className="flex min-w-8 items-center justify-center text-lg font-black text-[#071B2D] sm:text-base">
                         {item.quantidade}
                       </span>
 
@@ -353,10 +337,24 @@ export default function CarrinhoPage() {
                             item.quantidade + 1
                           )
                         }
-                        className="rounded-lg border p-2 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="
+                          flex h-11 w-11 shrink-0
+                          items-center justify-center
+                          rounded-xl border-2 border-[#071B2D]
+                          bg-[#071B2D] text-white
+                          shadow-sm transition-all
+                          hover:border-cyan-600
+                          hover:bg-cyan-600
+                          active:scale-95
+                          disabled:cursor-not-allowed
+                          disabled:border-gray-300
+                          disabled:bg-gray-300
+                          disabled:text-gray-500
+                          sm:h-9 sm:w-9
+                        "
                         aria-label="Aumentar quantidade"
                       >
-                        <Plus size={16} />
+                        <Plus size={21} strokeWidth={3} />
                       </button>
                     </div>
 
@@ -405,79 +403,55 @@ export default function CarrinhoPage() {
             {/* RESUMO DA COMPRA */}
             <aside className="h-fit rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
               <h2 className="text-lg font-bold text-[#071B2D]">
-                Resumo da compra
+                Resumo de pedido
               </h2>
 
               {/* SELECÇÃO */}
-              <div className="mt-5 rounded-lg bg-cyan-50 p-4">
-                <div className="flex items-center gap-2 text-sm font-semibold text-cyan-800">
-                  <CheckSquare size={17} />
-                  Produtos seleccionados
-                </div>
+             {/* SELECÇÃO */}
+                  <div className="mt-5 rounded-lg bg-cyan-50 p-4">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-cyan-800">
+                      <CheckSquare size={17} />
+                      Quantidade de produtos
+                    </div>
 
-                <p className="mt-1 text-2xl font-black text-[#071B2D]">
-                  {itensSelecionados.length}
-                </p>
-
-                <p className="text-xs text-gray-500">
-                  {quantidadeSelecionada} unidade(s) seleccionada(s)
-                </p>
-              </div>
-
-              <div className="mt-5 flex justify-between text-sm text-gray-600">
-                <span>Produtos no carrinho</span>
-                <span>{itens.length}</span>
-              </div>
-
-              <div className="mt-3 flex justify-between text-sm text-gray-600">
-                <span>Quantidade seleccionada</span>
-                <span>{quantidadeSelecionada}</span>
-              </div>
-
-              {/* VALOR ORIGINAL */}
-              <div className="mt-5 flex justify-between gap-3 text-sm text-gray-600">
-                <span>Valor sem descontos</span>
-
-                <span className="text-right font-medium">
-                  {formatarPreco(subtotalOriginal)}
-                </span>
-              </div>
-
-              {/* DESCONTOS */}
-              <div className="mt-3 flex justify-between gap-3 text-sm">
-                <span className="flex items-center gap-2 font-medium text-green-700">
-                  <Tag size={15} />
-                  Descontos aplicados
-                </span>
-
-                <span className="text-right font-bold text-green-700">
-                  -{formatarPreco(totalPoupado)}
-                </span>
-              </div>
-
-              {/* POUPANÇA DESTACADA */}
-              {temDesconto && (
-                <div className="mt-4 rounded-lg border border-green-200 bg-green-50 p-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-green-800">
-                    <TrendingDown size={18} />
-                    Estás a poupar!
+                    <p className="mt-1 text-2xl font-black text-[#071B2D]">
+                      {itensSelecionados.reduce(
+                        (total, item) => total + item.quantidade,
+                        0
+                      )}
+                    </p>
                   </div>
 
-                  <p className="mt-2 text-2xl font-black text-green-700">
-                    {formatarPreco(totalPoupado)}
-                  </p>
+              {/* VALOR ORIGINAL - SÓ QUANDO EXISTE DESCONTO */}
+              {temDesconto && (
+                <div className="mt-5 flex justify-between gap-3 text-sm text-gray-600">
+                  <span>Valor sem descontos</span>
 
-                  <p className="mt-1 text-xs text-green-700">
-                    Economizas {percentagemPoupada}% em relação ao preço original.
-                  </p>
+                  <span className="text-right font-medium">
+                    {formatarPreco(subtotalOriginal)}
+                  </span>
+                </div>
+              )}
+
+              {/* DESCONTOS - SÓ QUANDO EXISTEM */}
+              {temDesconto && (
+                <div className="mt-3 flex justify-between gap-3 text-sm">
+                  <span className="flex items-center gap-2 font-bold text-red-600">
+                    <Tag size={15} />
+                    Descontos aplicados
+                  </span>
+
+                  <span className="text-right font-bold text-red-600">
+                    -{formatarPreco(totalPoupado)}
+                  </span>
                 </div>
               )}
 
               <div className="my-5 border-t border-gray-200" />
 
-              {/* TOTAL DOS PRODUTOS */}
+              {/* TOTAL */}
               <div className="flex justify-between gap-3 text-lg font-black text-[#071B2D]">
-                <span>Subtotal dos produtos</span>
+                <span>Total</span>
 
                 <span className="text-right text-cyan-700">
                   {formatarPreco(totalComDesconto)}
@@ -490,12 +464,6 @@ export default function CarrinhoPage() {
                 </p>
               )}
 
-              <p className="mt-3 text-xs leading-relaxed text-gray-400">
-                Este valor já inclui os descontos dos produtos
-                seleccionados. A entrega será calculada no checkout:
-                Maputo 400 MT ou Matola 900 MT.
-              </p>
-
               {/* FINALIZAR COMPRA */}
               {podeFinalizar ? (
                 <Link
@@ -503,7 +471,7 @@ export default function CarrinhoPage() {
                   className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-5 py-3 font-bold text-white transition hover:bg-cyan-600"
                 >
                   <ShoppingCart size={18} />
-                  Finalizar compra
+                  Finalizar pedido
                 </Link>
               ) : (
                 <button
@@ -512,7 +480,7 @@ export default function CarrinhoPage() {
                   className="mt-6 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-gray-300 px-5 py-3 font-bold text-white"
                 >
                   <ShoppingCart size={18} />
-                  Finalizar compra
+                  Finalizar pedido
                 </button>
               )}
 
@@ -562,7 +530,7 @@ export default function CarrinhoPage() {
                 href="/"
                 className="mt-4 block text-center text-sm text-gray-500 transition hover:text-cyan-600"
               >
-                Continuar a comprar
+                Continuar a fazer pedidos
               </Link>
             </aside>
           </div>

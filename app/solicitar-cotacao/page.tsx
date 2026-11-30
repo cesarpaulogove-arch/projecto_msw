@@ -20,7 +20,8 @@ import {
   AlertCircle,
   Trash2,
   Search,
-  Tag,
+  Minus,
+  Plus,
 } from "lucide-react";
 
 import { useCarrinho } from "@/app/components/carrinho/CartProvider";
@@ -54,6 +55,7 @@ export default function SolicitarCotacaoPage() {
     itens,
     itensSelecionados,
     remover,
+    atualizarQuantidade,
     quantidadeSelecionada,
   } = useCarrinho();
 
@@ -126,11 +128,16 @@ export default function SolicitarCotacaoPage() {
     oldPrice?: number | null;
     promotion?: boolean;
   }): boolean {
+    const precoActual = Number(produto.price);
+    const precoOriginal = Number(produto.oldPrice);
+
     return (
-      produto.promotion === true &&
       produto.oldPrice !== null &&
       produto.oldPrice !== undefined &&
-      Number(produto.oldPrice) > Number(produto.price)
+      Number.isFinite(precoActual) &&
+      Number.isFinite(precoOriginal) &&
+      precoOriginal > precoActual &&
+      precoActual >= 0
     );
   }
 
@@ -181,16 +188,14 @@ export default function SolicitarCotacaoPage() {
   const subtotalOriginal = itensSelecionados.reduce(
     (total, item) =>
       total +
-      obterPrecoOriginal(item.produto) *
-        item.quantidade,
+      obterPrecoOriginal(item.produto) * item.quantidade,
     0
   );
 
   const subtotalPromocional = itensSelecionados.reduce(
     (total, item) =>
       total +
-      obterPrecoFinal(item.produto) *
-        item.quantidade,
+      obterPrecoFinal(item.produto) * item.quantidade,
     0
   );
 
@@ -200,9 +205,15 @@ export default function SolicitarCotacaoPage() {
   );
 
   const quantidadeProdutosPromocionais =
-    itensSelecionados.filter((item) =>
-      temPromocao(item.produto)
+    itensSelecionados.filter(
+      (item) =>
+        temPromocao(item.produto) &&
+        obterDescontoUnitario(item.produto) > 0
     ).length;
+
+  const existeDescontoAplicado =
+    quantidadeProdutosPromocionais > 0 &&
+    descontoTotal > 0;
 
   // =====================================================
   // VERIFICAR SESSÃO E CARREGAR DADOS DO CLIENTE
@@ -504,8 +515,7 @@ export default function SolicitarCotacaoPage() {
             address: address.trim() || undefined,
             notes: notes.trim() || undefined,
 
-            // Apenas os identificadores e quantidades.
-            // Os preços serão calculados pelo servidor.
+            // Os preços são calculados pelo servidor.
             items: itensSelecionados.map((item) => ({
               productId: item.produto.id,
               quantity: item.quantidade,
@@ -1021,7 +1031,6 @@ export default function SolicitarCotacaoPage() {
                 <div className="space-y-5">
 
                   {itensSelecionados.map((item) => {
-
                     const produto = item.produto;
 
                     const promocional = temPromocao(produto);
@@ -1032,17 +1041,10 @@ export default function SolicitarCotacaoPage() {
                     const precoFinal =
                       obterPrecoFinal(produto);
 
-                    const descontoUnitario =
-                      obterDescontoUnitario(produto);
-
-                    const descontoProduto =
-                      descontoUnitario * item.quantidade;
-
                     return (
-
                       <div
                         key={produto.id}
-                        className="flex items-center gap-4 border-b border-gray-100 pb-5 last:border-0 last:pb-0"
+                        className="flex flex-wrap items-center gap-3 border-b border-gray-100 pb-5 last:border-0 last:pb-0 sm:flex-nowrap sm:gap-4"
                       >
 
                         {/* IMAGEM */}
@@ -1050,7 +1052,6 @@ export default function SolicitarCotacaoPage() {
                         <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-gray-100">
 
                           {produto.image ? (
-
                             <Image
                               src={produto.image}
                               alt={produto.name}
@@ -1059,13 +1060,10 @@ export default function SolicitarCotacaoPage() {
                               className="object-contain p-1"
                               unoptimized
                             />
-
                           ) : (
-
                             <div className="flex h-full items-center justify-center text-xs text-gray-400">
                               Sem imagem
                             </div>
-
                           )}
 
                         </div>
@@ -1077,10 +1075,6 @@ export default function SolicitarCotacaoPage() {
                           <h3 className="text-sm font-bold text-[#071B2D]">
                             {produto.name}
                           </h3>
-
-                          <p className="mt-1 text-xs text-gray-500">
-                            Quantidade: {item.quantidade}
-                          </p>
 
                           {promocional && (
                             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -1112,33 +1106,113 @@ export default function SolicitarCotacaoPage() {
                               )}
                             </p>
 
-                            {promocional && (
-                              <p className="flex items-center gap-1 text-xs font-semibold text-green-600">
-                                <Tag size={12} />
-                                Poupança:{" "}
-                                {formatarPreco(descontoProduto)}
-                              </p>
-                            )}
-
                           </div>
 
                         </div>
 
-                        {/* REMOVER */}
+                        {/* QUANTIDADE E REMOVER */}
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            remover(produto.id)
-                          }
-                          className="shrink-0 rounded-lg p-2 text-red-400 transition hover:bg-red-50 hover:text-red-600"
-                          aria-label={`Remover ${produto.name}`}
-                        >
-                          <Trash2 size={18} />
-                        </button>
+                        <div className="ml-auto flex shrink-0 items-center gap-2">
+
+                          {/* DIMINUIR */}
+
+                          <button
+                            type="button"
+                            disabled={item.quantidade <= 1}
+                            onClick={() =>
+                              atualizarQuantidade(
+                                produto.id,
+                                item.quantidade - 1
+                              )
+                            }
+                            className="
+                              flex h-11 w-11 items-center justify-center
+                              rounded-xl border-2 border-[#071B2D]
+                              bg-[#071B2D] text-white
+                              shadow-md transition-all duration-200
+                              hover:border-cyan-600 hover:bg-cyan-600
+                              active:scale-90
+                              disabled:cursor-not-allowed
+                              disabled:border-gray-300
+                              disabled:bg-gray-200
+                              disabled:text-gray-400
+                              disabled:shadow-none
+                            "
+                            aria-label={`Diminuir quantidade de ${produto.name}`}
+                          >
+                            <Minus size={21} strokeWidth={3} />
+                          </button>
+
+                          {/* QUANTIDADE */}
+
+                          <span
+                            className="
+                              flex h-11 min-w-10 items-center justify-center
+                              rounded-lg border-2 border-cyan-500
+                              bg-cyan-50 px-2
+                              text-lg font-black text-[#071B2D]
+                            "
+                          >
+                            {item.quantidade}
+                          </span>
+
+                          {/* AUMENTAR */}
+
+                          <button
+                            type="button"
+                            disabled={
+                              produto.inStock === false ||
+                              item.quantidade >= 99
+                            }
+                            onClick={() =>
+                              atualizarQuantidade(
+                                produto.id,
+                                item.quantidade + 1
+                              )
+                            }
+                            className="
+                              flex h-11 w-11 items-center justify-center
+                              rounded-xl border-2 border-cyan-600
+                              bg-cyan-500 text-white
+                              shadow-md transition-all duration-200
+                              hover:bg-cyan-600
+                              active:scale-90
+                              disabled:cursor-not-allowed
+                              disabled:border-gray-300
+                              disabled:bg-gray-200
+                              disabled:text-gray-400
+                              disabled:shadow-none
+                            "
+                            aria-label={`Aumentar quantidade de ${produto.name}`}
+                          >
+                            <Plus size={21} strokeWidth={3} />
+                          </button>
+
+                          {/* REMOVER */}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              remover(produto.id)
+                            }
+                            className="
+                              ml-1 flex h-11 w-11 shrink-0
+                              items-center justify-center
+                              rounded-xl border-2 border-red-200
+                              bg-red-50 text-red-600
+                              shadow-sm transition-all duration-200
+                              hover:border-red-500 hover:bg-red-600
+                              hover:text-white
+                              active:scale-90
+                            "
+                            aria-label={`Remover ${produto.name}`}
+                          >
+                            <Trash2 size={20} strokeWidth={2.5} />
+                          </button>
+
+                        </div>
 
                       </div>
-
                     );
                   })}
 
@@ -1157,87 +1231,60 @@ export default function SolicitarCotacaoPage() {
               </h2>
 
               <div className="mt-5 flex justify-between text-sm text-gray-600">
-                <span>Produtos seleccionados</span>
-                <span>{itensSelecionados.length}</span>
+                <span>Quantidade produtos</span>
+
+                <span className="font-semibold text-[#071B2D]">
+                  {quantidadeSelecionada}
+                </span>
               </div>
 
-              <div className="mt-3 flex justify-between text-sm text-gray-600">
-                <span>Quantidade</span>
-                <span>{quantidadeSelecionada}</span>
-              </div>
+              {quantidadeProdutosPromocionais > 0 && (
+                <div className="mt-3 flex justify-between text-sm text-green-700">
+                  <span>Produtos em promoção</span>
 
-              <div className="mt-3 flex justify-between text-sm text-gray-600">
-                <span>Produtos em promoção</span>
-                <span>{quantidadeProdutosPromocionais}</span>
-              </div>
+                  <span className="font-semibold">
+                    {quantidadeProdutosPromocionais}
+                  </span>
+                </div>
+              )}
 
               <div className="my-5 border-t border-gray-200" />
 
-              {/* SUBTOTAL ORIGINAL */}
+              {/* VALOR ORIGINAL E DESCONTO */}
 
-              <div className="flex justify-between gap-3 text-sm text-gray-500">
-                <span>Subtotal original</span>
+              {existeDescontoAplicado && (
+                <>
+                  <div className="flex justify-between gap-3 text-sm text-gray-500">
+                    <span>Valor sem desconto</span>
 
-                <span className="text-right line-through">
-                  {formatarPreco(subtotalOriginal)}
-                </span>
-              </div>
+                    <span className="text-right line-through">
+                      {formatarPreco(subtotalOriginal)}
+                    </span>
+                  </div>
 
-              {/* DESCONTO */}
+                  <div className="mt-4 flex justify-between gap-3 text-sm text-red-600">
+                    <span>Desconto promocional</span>
 
-              <div className="mt-4 flex justify-between gap-3 text-sm text-green-600">
-                <span>Desconto promocional</span>
-
-                <span className="text-right font-semibold">
-                  - {formatarPreco(descontoTotal)}
-                </span>
-              </div>
+                    <span className="text-right font-bold">
+                      - {formatarPreco(descontoTotal)}
+                    </span>
+                  </div>
+                </>
+              )}
 
               {/* TOTAL */}
 
               <div className="my-5 border-t border-gray-200" />
 
               <div className="flex items-center justify-between gap-3">
-
                 <span className="font-bold text-[#071B2D]">
-                  Total estimado
+                  Total
                 </span>
 
                 <span className="text-xl font-black text-cyan-700">
                   {formatarPreco(subtotalPromocional)}
                 </span>
-
               </div>
-
-              {/* INFORMAÇÃO PROMOCIONAL */}
-
-              {descontoTotal > 0 && (
-                <div className="mt-5 rounded-lg border border-green-200 bg-green-50 p-3">
-
-                  <div className="flex items-center gap-2 text-sm font-bold text-green-700">
-                    <Tag size={16} />
-                    Está a poupar!
-                  </div>
-
-                  <p className="mt-1 text-sm text-green-700">
-                    Poupa{" "}
-                    <strong>
-                      {formatarPreco(descontoTotal)}
-                    </strong>{" "}
-                    nos produtos seleccionados.
-                  </p>
-
-                </div>
-              )}
-
-              {/* AVISO */}
-
-              <p className="mt-5 rounded-lg bg-cyan-50 p-3 text-xs leading-relaxed text-cyan-800">
-                Os descontos apresentados são estimativas baseadas
-                nos preços actuais dos produtos. O valor definitivo
-                será calculado e confirmado pelo servidor no momento
-                da emissão da cotação.
-              </p>
 
               <Link
                 href="/carrinho"
@@ -1258,6 +1305,7 @@ export default function SolicitarCotacaoPage() {
                     size={18}
                     className="shrink-0"
                   />
+
                   <p>{erro}</p>
                 </div>
               )}
@@ -1275,7 +1323,6 @@ export default function SolicitarCotacaoPage() {
               >
 
                 {loading ? (
-
                   <>
                     <Loader2
                       size={18}
@@ -1283,14 +1330,11 @@ export default function SolicitarCotacaoPage() {
                     />
                     A criar cotação...
                   </>
-
                 ) : (
-
                   <>
                     <FileText size={18} />
                     Gerar cotação
                   </>
-
                 )}
 
               </button>
@@ -1304,7 +1348,6 @@ export default function SolicitarCotacaoPage() {
             </div>
 
           </form>
-
         )}
 
       </div>
