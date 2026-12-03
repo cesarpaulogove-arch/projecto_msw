@@ -13,6 +13,9 @@ import {
   ArrowRight,
   ShieldCheck,
   Loader2,
+  Mail,
+  Phone,
+  UserPlus,
 } from "lucide-react";
 
 type AuthResponse = {
@@ -24,24 +27,30 @@ type AuthResponse = {
 
 type Modo = "entrar" | "criar";
 
+const INITIAL_FORM = {
+  identificador: "",
+  nome: "",
+  email: "",
+  telefone: "",
+  senha: "",
+  confirmarSenha: "",
+};
+
 export default function AuthForm() {
   const router = useRouter();
 
   const [modo, setModo] = useState<Modo>("entrar");
   const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [mostrarConfirmacao, setMostrarConfirmacao] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [loadingGoogle, setLoadingGoogle] = useState(false);
-
   const [erro, setErro] = useState("");
+  const [sucesso, setSucesso] = useState("");
 
-  const [form, setForm] = useState({
-    identificador: "",
-    senha: "",
-  });
+  const [form, setForm] = useState(INITIAL_FORM);
 
   const inputClass =
-    "w-full rounded-lg border border-gray-200 bg-white py-3 pl-11 pr-12 text-sm text-gray-900 placeholder:text-gray-400 opacity-100 outline-none transition focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100";
+    "w-full rounded-lg border border-gray-200 bg-white py-3 pl-11 pr-12 text-sm text-gray-900 placeholder:text-gray-400 opacity-100 outline-none transition focus:border-[#701F32] focus:ring-2 focus:ring-[#701F32]/10";
 
   function atualizarCampo(
     campo: keyof typeof form,
@@ -53,11 +62,18 @@ export default function AuthForm() {
     }));
   }
 
+  // =====================================================
+  // DESTINO APÓS AUTENTICAÇÃO
+  // =====================================================
+
   function obterDestino(): string {
     const params = new URLSearchParams(window.location.search);
     const redirect = params.get("redirect");
 
-    if (!redirect) return "/";
+    // Sem destino específico, abrir a conta do cliente.
+    if (!redirect || redirect.trim() === "" || redirect === "/") {
+      return "/conta";
+    }
 
     try {
       const destino = new URL(
@@ -65,17 +81,20 @@ export default function AuthForm() {
         window.location.origin
       );
 
+      // Impedir redireccionamento para domínios externos.
       if (destino.origin !== window.location.origin) {
-        return "/";
+        return "/conta";
       }
 
-      return (
+      const caminho =
         destino.pathname +
         destino.search +
-        destino.hash
-      );
+        destino.hash;
+
+      // Não deixar que "/" substitua o painel do cliente.
+      return caminho === "/" ? "/conta" : caminho;
     } catch {
-      return "/";
+      return "/conta";
     }
   }
 
@@ -90,12 +109,84 @@ export default function AuthForm() {
   }
 
   function mudarModo(novoModo: Modo) {
-    if (loading || loadingGoogle) return;
+    if (loading) return;
 
     setModo(novoModo);
     setErro("");
+    setSucesso("");
     setMostrarSenha(false);
+    setMostrarConfirmacao(false);
   }
+
+  // =====================================================
+  // TRATAR RESPOSTAS DA API
+  // =====================================================
+
+  async function lerRespostaAuth(
+    response: Response
+  ): Promise<AuthResponse> {
+    const contentType =
+      response.headers.get("content-type") || "";
+
+    if (!contentType.includes("application/json")) {
+      const texto = await response.text();
+
+      console.error("Resposta não JSON:", {
+        status: response.status,
+        url: response.url,
+        resposta: texto.slice(0, 500),
+      });
+
+      throw new Error(
+        `O servidor devolveu uma resposta inesperada (HTTP ${response.status}). Verifica a rota da API.`
+      );
+    }
+
+    try {
+      return await response.json();
+    } catch {
+      throw new Error(
+        "O servidor devolveu uma resposta JSON inválida."
+      );
+    }
+  }
+
+  // =====================================================
+  // VALIDAR REGISTO
+  // =====================================================
+
+
+function validarRegisto() {
+  const nome = form.nome.trim();
+  const email = form.email.trim().toLowerCase();
+  const telefone = normalizarTelefone(form.telefone);
+
+  if (nome.length < 3 || nome.length > 100) {
+    return "Introduz um nome completo válido.";
+  }
+
+  if (!identificadorEhEmail(email) || email.length > 254) {
+    return "Introduz um endereço de email válido.";
+  }
+
+  if (!/^\+[1-9]\d{7,14}$/.test(telefone)) {
+    return "Introduz um número de telefone válido com indicativo internacional. Exemplo: +258841234567.";
+  }
+
+  if (form.senha.length < 9 || form.senha.length > 128) {
+    return "A palavra-passe deve ter entre 9 e 128 caracteres.";
+  }
+
+  if (form.senha !== form.confirmarSenha) {
+    return "As palavras-passe não coincidem.";
+  }
+
+  return "";
+}
+
+  // =====================================================
+  // LOGIN
+  // =====================================================
 
   async function submeterLogin(
     e: FormEvent<HTMLFormElement>
@@ -103,8 +194,9 @@ export default function AuthForm() {
     e.preventDefault();
 
     setErro("");
+    setSucesso("");
 
-    if (loading || loadingGoogle) return;
+    if (loading) return;
 
     const identificador = form.identificador.trim();
     const senha = form.senha;
@@ -168,13 +260,13 @@ export default function AuthForm() {
         body: JSON.stringify(dadosEnvio),
       });
 
-      const data: AuthResponse = await response.json();
+      const data = await lerRespostaAuth(response);
 
       if (!response.ok) {
         throw new Error(
           data.error ||
-          data.message ||
-          "Não foi possível iniciar sessão."
+            data.message ||
+            "Não foi possível iniciar sessão."
         );
       }
 
@@ -192,6 +284,8 @@ export default function AuthForm() {
         new Event("msw-auth-changed")
       );
 
+      // GESTOR vai para administração.
+      // CLIENTE vai para a conta ou destino solicitado.
       const destino =
         data.role === "GESTOR"
           ? "/admin/dashboard"
@@ -210,21 +304,96 @@ export default function AuthForm() {
     }
   }
 
-  function entrarComGoogle() {
-    if (loading || loadingGoogle) return;
+  // =====================================================
+  // REGISTO
+  // =====================================================
+
+  async function submeterRegisto(
+    e: FormEvent<HTMLFormElement>
+  ) {
+    e.preventDefault();
 
     setErro("");
-    setLoadingGoogle(true);
+    setSucesso("");
 
-    const params = new URLSearchParams({
-      mode: modo === "entrar" ? "login" : "register",
-      redirect: obterDestino(),
-    });
+    if (loading) return;
 
-    window.location.assign(
-      `/api/auth/google?${params.toString()}`
-    );
+    const erroValidacao = validarRegisto();
+
+    if (erroValidacao) {
+      setErro(erroValidacao);
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const response = await fetch("/api/auth/registo", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({
+          nome: form.nome.trim(),
+          email: form.email.trim().toLowerCase(),
+          telefone: normalizarTelefone(form.telefone),
+          password: form.senha,
+          confirmarPassword: form.confirmarSenha,
+        }),
+      });
+
+      const data = await lerRespostaAuth(response);
+
+      if (!response.ok) {
+        throw new Error(
+          data.error ||
+            data.message ||
+            "Não foi possível criar a conta."
+        );
+      }
+
+      if (data.success !== true) {
+        throw new Error(
+          data.error ||
+            data.message ||
+            "Não foi possível confirmar a criação da conta."
+        );
+      }
+
+      window.dispatchEvent(
+        new Event("msw-auth-changed")
+      );
+
+      setForm(INITIAL_FORM);
+      setMostrarSenha(false);
+      setMostrarConfirmacao(false);
+
+      setSucesso(
+        data.message ||
+          "Conta criada com sucesso!"
+      );
+
+      // A API já cria a sessão do cliente.
+      const destino = obterDestino();
+
+      router.replace(destino);
+      router.refresh();
+    } catch (error) {
+      setErro(
+        error instanceof Error
+          ? error.message
+          : "Ocorreu um erro ao criar a conta."
+      );
+    } finally {
+      setLoading(false);
+    }
   }
+
+  // =====================================================
+  // INTERFACE
+  // =====================================================
 
   return (
     <main className="flex min-h-[calc(100vh-100px)] items-center justify-center bg-gray-50 px-4 py-12">
@@ -239,7 +408,7 @@ export default function AuthForm() {
               className="text-2xl font-black tracking-wide"
             >
               MSW{" "}
-              <span className="text-cyan-400">
+              <span className="text-[#701F32]">
                 BUSINESS
               </span>
             </Link>
@@ -258,7 +427,7 @@ export default function AuthForm() {
 
           <div className="flex items-center gap-3 text-sm text-gray-300">
             <ShieldCheck
-              className="text-cyan-400"
+              className="text-[#701F32]"
               size={22}
             />
             Acesso protegido
@@ -277,7 +446,7 @@ export default function AuthForm() {
               className="text-xl font-black tracking-wide text-[#071B2D]"
             >
               MSW{" "}
-              <span className="text-cyan-600">
+              <span className="text-[#701F32]">
                 BUSINESS
               </span>
             </Link>
@@ -289,7 +458,7 @@ export default function AuthForm() {
             <button
               type="button"
               onClick={() => mudarModo("entrar")}
-              disabled={loading || loadingGoogle}
+              disabled={loading}
               className={`rounded-lg px-4 py-3 text-sm font-bold transition ${
                 modo === "entrar"
                   ? "bg-white text-[#071B2D] shadow-sm"
@@ -302,7 +471,7 @@ export default function AuthForm() {
             <button
               type="button"
               onClick={() => mudarModo("criar")}
-              disabled={loading || loadingGoogle}
+              disabled={loading}
               className={`rounded-lg px-4 py-3 text-sm font-bold transition ${
                 modo === "criar"
                   ? "bg-white text-[#071B2D] shadow-sm"
@@ -329,203 +498,366 @@ export default function AuthForm() {
             <p className="mt-2 text-sm leading-6 text-gray-500">
               {modo === "entrar"
                 ? "Entra com o teu email ou número de telemóvel e palavra-passe."
-                : "Para criares uma conta MSW BUSINESS, começa por autenticar-te com a tua conta Google."}
+                : "Preenche os teus dados para criares a tua conta MSW BUSINESS."}
             </p>
           </div>
 
           {/* FORMULÁRIO DE ENTRADA */}
 
           {modo === "entrar" && (
-            <>
-              <form
-                onSubmit={submeterLogin}
-                className="space-y-5"
-              >
-                <div>
-                  <label
-                    htmlFor="identificador"
-                    className="mb-2 block text-sm font-semibold text-gray-700"
-                  >
-                    Email ou número de telemóvel
-                  </label>
-
-                  <div className="relative">
-                    <User
-                      size={19}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-
-                    <input
-                      id="identificador"
-                      required
-                      type="text"
-                      autoComplete="username"
-                      autoCapitalize="none"
-                      spellCheck={false}
-                      value={form.identificador}
-                      onChange={(e) =>
-                        atualizarCampo(
-                          "identificador",
-                          e.target.value
-                        )
-                      }
-                      placeholder="Email ou +258841234567"
-                      className={inputClass}
-                      style={{ colorScheme: "light" }}
-                      disabled={loading || loadingGoogle}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="senha-login"
-                    className="mb-2 block text-sm font-semibold text-gray-700"
-                  >
-                    Palavra-passe
-                  </label>
-
-                  <div className="relative">
-                    <Lock
-                      size={19}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                    />
-
-                    <input
-                      id="senha-login"
-                      required
-                      type={mostrarSenha ? "text" : "password"}
-                      autoComplete="current-password"
-                      maxLength={128}
-                      value={form.senha}
-                      onChange={(e) =>
-                        atualizarCampo("senha", e.target.value)
-                      }
-                      placeholder="Introduz a tua palavra-passe"
-                      className={inputClass}
-                      style={{ colorScheme: "light" }}
-                      disabled={loading || loadingGoogle}
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMostrarSenha((anterior) => !anterior)
-                      }
-                      aria-label={
-                        mostrarSenha
-                          ? "Ocultar palavra-passe"
-                          : "Mostrar palavra-passe"
-                      }
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900"
-                    >
-                      {mostrarSenha ? (
-                        <EyeOff size={19} />
-                      ) : (
-                        <Eye size={19} />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {erro && (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-                  >
-                    {erro}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={loading || loadingGoogle}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#071B2D] py-3.5 text-sm font-bold text-white transition hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-60"
+            <form
+              onSubmit={submeterLogin}
+              className="space-y-5"
+            >
+              <div>
+                <label
+                  htmlFor="identificador"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
                 >
-                  {loading ? (
-                    <>
-                      <Loader2
-                        size={19}
-                        className="animate-spin"
-                      />
-                      A iniciar sessão...
-                    </>
-                  ) : (
-                    <>
-                      Entrar na conta
-                      <ArrowRight size={18} />
-                    </>
-                  )}
-                </button>
-              </form>
+                  Email ou número de telemóvel
+                </label>
 
-              {/* ENTRADA COM GOOGLE */}
+                <div className="relative">
+                  <User
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
 
-              <div className="relative my-6">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-gray-200" />
-                </div>
-
-                <div className="relative flex justify-center">
-                  <span className="bg-white px-3 text-xs text-gray-400">
-                    OU
-                  </span>
+                  <input
+                    id="identificador"
+                    required
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={form.identificador}
+                    onChange={(e) =>
+                      atualizarCampo(
+                        "identificador",
+                        e.target.value
+                      )
+                    }
+                    placeholder="Email ou +258841234567"
+                    className={inputClass}
+                    style={{ colorScheme: "light" }}
+                    disabled={loading}
+                  />
                 </div>
               </div>
 
+              <div>
+                <label
+                  htmlFor="senha-login"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Palavra-passe
+                </label>
+
+                <div className="relative">
+                  <Lock
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
+
+                  <input
+                    id="senha-login"
+                    required
+                    type={mostrarSenha ? "text" : "password"}
+                    autoComplete="current-password"
+                    maxLength={128}
+                    value={form.senha}
+                    onChange={(e) =>
+                      atualizarCampo("senha", e.target.value)
+                    }
+                    placeholder="Introduz a tua palavra-passe"
+                    className={inputClass}
+                    style={{ colorScheme: "light" }}
+                    disabled={loading}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMostrarSenha((anterior) => !anterior)
+                    }
+                    aria-label={
+                      mostrarSenha
+                        ? "Ocultar palavra-passe"
+                        : "Mostrar palavra-passe"
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900"
+                  >
+                    {mostrarSenha ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {erro && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+                >
+                  {erro}
+                </div>
+              )}
+
+              {sucesso && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"
+                >
+                  {sucesso}
+                </div>
+              )}
+
               <button
-                type="button"
-                onClick={entrarComGoogle}
-                disabled={loading || loadingGoogle}
-                className="flex w-full items-center justify-center gap-3 rounded-lg border border-gray-200 bg-white py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
+                type="submit"
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#071B2D] py-3.5 text-sm font-bold text-white transition hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loadingGoogle ? (
+                {loading ? (
                   <>
                     <Loader2
                       size={19}
-                      className="animate-spin"
+                      className="animate-spin text-[#701F32]"
                     />
-                    A ligar ao Google...
+                    A iniciar sessão...
                   </>
                 ) : (
                   <>
-                    <span
-                      className="text-lg font-bold text-[#4285F4]"
-                      aria-hidden="true"
-                    >
-                      G
-                    </span>
-                    Entrar com Google
+                    Entrar na conta
+                    <ArrowRight size={18} className="text-[#701F32]" />
                   </>
                 )}
               </button>
-            </>
+            </form>
           )}
 
-          {/* CRIAR CONTA: EXCLUSIVAMENTE GOOGLE */}
+          {/* FORMULÁRIO DE REGISTO */}
 
           {modo === "criar" && (
-            <div className="space-y-5">
+            <form
+              onSubmit={submeterRegisto}
+              className="space-y-4"
+            >
 
-              <div className="rounded-xl border border-cyan-100 bg-cyan-50 p-4">
-                <div className="flex items-start gap-3">
-                  <ShieldCheck
-                    size={22}
-                    className="mt-0.5 shrink-0 text-cyan-700"
+              {/* NOME */}
+
+              <div>
+                <label
+                  htmlFor="nome"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Nome completo *
+                </label>
+
+                <div className="relative">
+                  <User
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
                   />
 
-                  <div>
-                    <p className="text-sm font-bold text-[#071B2D]">
-                      Registo protegido com Google
-                    </p>
+                  <input
+                    id="nome"
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={100}
+                    autoComplete="name"
+                    value={form.nome}
+                    onChange={(e) =>
+                      atualizarCampo("nome", e.target.value)
+                    }
+                    placeholder="Introduz o teu nome completo"
+                    className={inputClass}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
 
-                    <p className="mt-1 text-sm leading-6 text-gray-600">
-                      Primeiro, confirma a tua identidade através
-                      do Google. Depois, poderás preencher o teu
-                      nome, número de telemóvel e definir a tua
-                      palavra-passe MSW BUSINESS.
-                    </p>
-                  </div>
+              {/* EMAIL */}
+
+              <div>
+                <label
+                  htmlFor="email-registo"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Email *
+                </label>
+
+                <div className="relative">
+                  <Mail
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
+
+                  <input
+                    id="email-registo"
+                    type="email"
+                    required
+                    maxLength={254}
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    value={form.email}
+                    onChange={(e) =>
+                      atualizarCampo("email", e.target.value)
+                    }
+                    placeholder="exemplo@email.com"
+                    className={inputClass}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+
+              {/* TELEFONE */}
+
+              <div>
+                <label
+                  htmlFor="telefone"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Contacto telefónico *
+                </label>
+
+                <div className="relative">
+                  <Phone
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
+
+                  <input
+                    id="telefone"
+                    type="tel"
+                    required
+                    autoComplete="tel"
+                    value={form.telefone}
+                    onChange={(e) =>
+                      atualizarCampo("telefone", e.target.value)
+                    }
+                    placeholder="+258841234567"
+                    className={inputClass}
+                    disabled={loading}
+                  />
+                </div>
+
+                <p className="mt-1 text-xs text-gray-400">
+                  Inclui o indicativo internacional.
+                </p>
+              </div>
+
+              {/* PALAVRA-PASSE */}
+
+              <div>
+                <label
+                  htmlFor="senha-registo"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Palavra-passe *
+                </label>
+
+                <div className="relative">
+                  <Lock
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
+
+                  <input
+                    id="senha-registo"
+                    type={mostrarSenha ? "text" : "password"}
+                    required
+                    minLength={9}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={form.senha}
+                    onChange={(e) =>
+                      atualizarCampo("senha", e.target.value)
+                    }
+                    placeholder="Mínimo de 9 caracteres"
+                    className={inputClass}
+                    disabled={loading}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMostrarSenha((anterior) => !anterior)
+                    }
+                    aria-label={
+                      mostrarSenha
+                        ? "Ocultar palavra-passe"
+                        : "Mostrar palavra-passe"
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900"
+                  >
+                    {mostrarSenha ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* CONFIRMAR PALAVRA-PASSE */}
+
+              <div>
+                <label
+                  htmlFor="confirmar-senha"
+                  className="mb-2 block text-sm font-semibold text-gray-700"
+                >
+                  Confirmar palavra-passe *
+                </label>
+
+                <div className="relative">
+                  <Lock
+                    size={19}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[#701F32]"
+                  />
+
+                  <input
+                    id="confirmar-senha"
+                    type={
+                      mostrarConfirmacao ? "text" : "password"
+                    }
+                    required
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={form.confirmarSenha}
+                    onChange={(e) =>
+                      atualizarCampo(
+                        "confirmarSenha",
+                        e.target.value
+                      )
+                    }
+                    placeholder="Repete a tua palavra-passe"
+                    className={inputClass}
+                    disabled={loading}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMostrarConfirmacao(
+                        (anterior) => !anterior
+                      )
+                    }
+                    aria-label={
+                      mostrarConfirmacao
+                        ? "Ocultar confirmação"
+                        : "Mostrar confirmação"
+                    }
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900"
+                  >
+                    {mostrarConfirmacao ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
+                  </button>
                 </div>
               </div>
 
@@ -539,49 +871,38 @@ export default function AuthForm() {
               )}
 
               <button
-                type="button"
-                onClick={entrarComGoogle}
-                disabled={loading || loadingGoogle}
-                className="flex w-full items-center justify-center gap-3 rounded-lg bg-[#071B2D] py-3.5 text-sm font-bold text-white transition hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-60"
+                type="submit"
+                disabled={loading}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#071B2D] py-3.5 text-sm font-bold text-white transition hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {loadingGoogle ? (
+                {loading ? (
                   <>
                     <Loader2
                       size={19}
-                      className="animate-spin"
+                      className="animate-spin text-[#701F32]"
                     />
-                    A ligar ao Google...
+                    A criar conta...
                   </>
                 ) : (
                   <>
-                    <span
-                      className="text-xl font-bold text-white"
-                      aria-hidden="true"
-                    >
-                      G
-                    </span>
-
-                    Continuar com Google
-
-                    <ArrowRight size={18} />
+                    <UserPlus size={18} className="text-[#701F32]" />
+                    Criar conta
+                    <ArrowRight size={18} className="text-[#701F32]" />
                   </>
                 )}
               </button>
-
-              <p className="text-center text-xs leading-5 text-gray-500">
-                Após a autenticação Google, será apresentado
-                o formulário para completares o teu registo.
-              </p>
-            </div>
+            </form>
           )}
 
           {/* NOTA DE SEGURANÇA */}
 
-          <p className="mt-7 text-center text-xs leading-5 text-gray-500">
-            {modo === "entrar"
-              ? "A entrada com Google também exige a palavra-passe da tua conta MSW BUSINESS."
-              : "A conta só será criada depois de preencheres e confirmares os teus dados."}
-          </p>
+          <div className="mt-7 flex items-center justify-center gap-2 text-xs text-gray-500">
+            <ShieldCheck
+              size={16}
+              className="text-[#701F32]"
+            />
+            Os teus dados são protegidos.
+          </div>
 
           <p className="mt-5 text-center text-xs text-gray-400">
             Ao continuar, concordas com as condições de utilização

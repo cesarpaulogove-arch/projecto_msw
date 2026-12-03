@@ -114,7 +114,6 @@ export default function ContactSection() {
       );
 
       setForm(initialForm);
-
     } catch (err) {
       setError(
         err instanceof Error
@@ -154,7 +153,10 @@ export default function ContactSection() {
           {/* Informações */}
           <div className="bg-[#071B2D] p-8 text-white md:col-span-2 md:p-10">
             <h3 className="text-2xl font-bold">
-              MSW <span className="text-cyan-400">BUSINESS</span>
+              MSW{" "}
+              <span className="text-[#701F32]">
+                BUSINESS
+              </span>
             </h3>
 
             <p className="mt-4 text-sm leading-7 text-gray-300">
@@ -165,7 +167,7 @@ export default function ContactSection() {
             <div className="mt-10 space-y-7">
 
               <div className="flex items-center gap-4">
-                <Mail className="text-cyan-400" size={22} />
+                <Mail className="text-[#701F32]" size={22} />
                 <div>
                   <p className="text-xs text-gray-400">Email</p>
                   <p className="text-sm">Contacto por definir</p>
@@ -173,7 +175,7 @@ export default function ContactSection() {
               </div>
 
               <div className="flex items-center gap-4">
-                <Phone className="text-cyan-400" size={22} />
+                <Phone className="text-[#701F32]" size={22} />
                 <div>
                   <p className="text-xs text-gray-400">Telefone</p>
                   <p className="text-sm">Contacto por definir</p>
@@ -181,7 +183,7 @@ export default function ContactSection() {
               </div>
 
               <div className="flex items-center gap-4">
-                <MapPin className="text-cyan-400" size={22} />
+                <MapPin className="text-[#701F32]" size={22} />
                 <div>
                   <p className="text-xs text-gray-400">Localização</p>
                   <p className="text-sm">Moçambique</p>
@@ -189,7 +191,7 @@ export default function ContactSection() {
               </div>
 
               <div className="flex items-center gap-4">
-                <MessageSquare className="text-cyan-400" size={22} />
+                <MessageSquare className="text-[#701F32]" size={22} />
                 <div>
                   <p className="text-xs text-gray-400">Atendimento</p>
                   <p className="text-sm">Envie-nos uma mensagem</p>
@@ -211,7 +213,7 @@ export default function ContactSection() {
               <div className="flex flex-col items-center justify-center py-12 text-center">
                 <Loader2
                   size={32}
-                  className="animate-spin text-cyan-600"
+                  className="animate-spin text-[#701F32]"
                 />
                 <p className="mt-4 text-sm text-gray-500">
                   A verificar a sua sessão...
@@ -225,7 +227,7 @@ export default function ContactSection() {
                 <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-cyan-100">
                   <LockKeyhole
                     size={26}
-                    className="text-cyan-700"
+                    className="text-[#701F32]"
                   />
                 </div>
 
@@ -267,7 +269,10 @@ export default function ContactSection() {
 
                 <div className="rounded-lg border border-cyan-100 bg-cyan-50 p-4">
                   <div className="flex items-center gap-2 text-sm font-medium text-cyan-800">
-                    <CheckCircle2 size={18} />
+                    <CheckCircle2
+                      size={18}
+                      className="text-[#701F32]"
+                    />
                     Sessão iniciada
                   </div>
 
@@ -395,7 +400,7 @@ export default function ContactSection() {
                     </>
                   ) : (
                     <>
-                      <Send size={18} />
+                      <Send size={18} className="text-[#701F32]" />
                       Enviar mensagem
                     </>
                   )}

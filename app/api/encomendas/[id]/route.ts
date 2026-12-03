@@ -38,10 +38,7 @@ type SessaoGestor = {
 // RESPOSTAS HTTP
 // =====================================================
 
-function resposta(
-  dados: unknown,
-  status = 200
-) {
+function resposta(dados: unknown, status = 200) {
   return NextResponse.json(dados, {
     status,
     headers: {
@@ -165,19 +162,27 @@ function exigirGestor(request: NextRequest) {
 }
 
 // =====================================================
-// CÁLCULO FINANCEIRO
+// CÁLCULO FINANCEIRO E IMAGENS
 // =====================================================
 
+type ItemEncomenda = {
+  id: string;
+  productId: string | null;
+  productName: string;
+  quantity: number;
+  unitPrice: Prisma.Decimal;
+  originalUnitPrice: Prisma.Decimal | null;
+  total: Prisma.Decimal;
+
+  // Imagens do produto relacionado.
+  product: {
+    image: string;
+    images: string[];
+  } | null;
+};
+
 function calcularDadosFinanceiros(
-  items: Array<{
-    id: string;
-    productId: string | null;
-    productName: string;
-    quantity: number;
-    unitPrice: Prisma.Decimal;
-    originalUnitPrice: Prisma.Decimal | null;
-    total: Prisma.Decimal;
-  }>
+  items: ItemEncomenda[]
 ) {
   let subtotalOriginal = new Prisma.Decimal(0);
   let subtotalComDesconto = new Prisma.Decimal(0);
@@ -188,7 +193,6 @@ function calcularDadosFinanceiros(
       item.unitPrice
     );
 
-    // Compatibilidade com encomendas antigas.
     const precoOriginal = new Prisma.Decimal(
       item.originalUnitPrice ?? item.unitPrice
     );
@@ -218,6 +222,18 @@ function calcularDadosFinanceiros(
       desconto
     );
 
+    // Recuperar imagem do produto.
+    const image =
+      item.product?.image?.trim() || null;
+
+    const images = Array.isArray(item.product?.images)
+      ? item.product.images.filter(
+          (imagem): imagem is string =>
+            typeof imagem === "string" &&
+            imagem.trim() !== ""
+        )
+      : [];
+
     return {
       id: item.id,
       productId: item.productId,
@@ -225,25 +241,23 @@ function calcularDadosFinanceiros(
       quantidade: item.quantity,
 
       preco: precoActual.toNumber(),
-
       precoOriginal: precoOriginal.toNumber(),
 
       total: totalActual.toNumber(),
-
       totalOriginal: totalOriginal.toNumber(),
 
       desconto: desconto.toNumber(),
+
+      // Fotografias disponibilizadas ao PDF e ao painel.
+      image,
+      images,
     };
   });
 
   return {
     produtos,
-
     subtotalOriginal: subtotalOriginal.toNumber(),
-
-    subtotalComDesconto:
-      subtotalComDesconto.toNumber(),
-
+    subtotalComDesconto: subtotalComDesconto.toNumber(),
     descontoTotal: descontoTotal.toNumber(),
   };
 }
@@ -254,7 +268,16 @@ function calcularDadosFinanceiros(
 
 type EncomendaComItens = Prisma.OrderGetPayload<{
   include: {
-    items: true;
+    items: {
+      include: {
+        product: {
+          select: {
+            image: true;
+            images: true;
+          };
+        };
+      };
+    };
   };
 }>;
 
@@ -280,25 +303,17 @@ function formatarEncomenda(
 
     cliente: {
       tipo: encomenda.customerType,
-
       nome: encomenda.customerName,
-
       empresa: encomenda.company,
-
       nuit: encomenda.nuit,
-
       telefone: encomenda.phone,
-
       email: encomenda.email,
-
       endereco: encomenda.address,
-
       distrito: encomenda.district,
     },
 
     observacoes: encomenda.notes,
 
-    // Valores financeiros.
     subtotalOriginal: financeiro.subtotalOriginal,
 
     subtotalComDesconto:
@@ -310,7 +325,6 @@ function formatarEncomenda(
 
     entrega: taxaEntrega.toNumber(),
 
-    // Total guardado na base de dados.
     total: total.toNumber(),
 
     estado: encomenda.status,
@@ -359,6 +373,14 @@ export async function GET(
         items: {
           orderBy: {
             id: "asc",
+          },
+          include: {
+            product: {
+              select: {
+                image: true,
+                images: true,
+              },
+            },
           },
         },
       },
@@ -492,6 +514,14 @@ export async function PATCH(
                 orderBy: {
                   id: "asc",
                 },
+                include: {
+                  product: {
+                    select: {
+                      image: true,
+                      images: true,
+                    },
+                  },
+                },
               },
             },
           });
@@ -532,7 +562,8 @@ export async function PATCH(
       return resposta(
         {
           sucesso: false,
-          mensagem: "Não é possível alterar uma encomenda cancelada.",
+          mensagem:
+            "Não é possível alterar uma encomenda cancelada.",
         },
         409
       );

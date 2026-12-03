@@ -20,7 +20,6 @@ import {
   Hash,
   Tag,
   BadgePercent,
-  CheckCircle2,
 } from "lucide-react";
 
 import {
@@ -61,7 +60,23 @@ interface Cotacao {
   items: CotacaoItem[];
 }
 
-function numeroSeguro(valor: string | number | null | undefined): number {
+// =====================================================
+// CORES MSW BUSINESS
+// =====================================================
+
+const CORES = {
+  bordo: "#5C0C23",
+  cinza: "#7D7D7D",
+  branco: "#FFFFFF",
+};
+
+// =====================================================
+// FUNÇÕES AUXILIARES
+// =====================================================
+
+function numeroSeguro(
+  valor: string | number | null | undefined
+): number {
   const numero = Number(valor ?? 0);
 
   return Number.isFinite(numero) ? numero : 0;
@@ -72,6 +87,7 @@ function formatarMoeda(valor: string | number) {
     style: "currency",
     currency: "MZN",
     minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(numeroSeguro(valor));
 }
 
@@ -95,8 +111,9 @@ function formatarData(data?: string | null) {
 function obterDadosPreco(item: CotacaoItem) {
   const precoFinal = numeroSeguro(item.unitPrice);
 
-  const precoOriginal = numeroSeguro(
-    item.originalUnitPrice ?? item.unitPrice
+  const precoOriginal = Math.max(
+    precoFinal,
+    numeroSeguro(item.originalUnitPrice ?? item.unitPrice)
   );
 
   const totalFinal = numeroSeguro(item.total);
@@ -129,6 +146,10 @@ function obterDadosPreco(item: CotacaoItem) {
   };
 }
 
+// =====================================================
+// COMPONENTE PRINCIPAL
+// =====================================================
+
 function CotacaoConteudo() {
   const params = useParams<{ id: string }>();
   const id = params.id;
@@ -139,6 +160,10 @@ function CotacaoConteudo() {
 
   const [aGerarPDF, setAGerarPDF] = useState(false);
   const [erroPDF, setErroPDF] = useState("");
+
+  // =====================================================
+  // CARREGAR COTAÇÃO
+  // =====================================================
 
   useEffect(() => {
     if (!id) return;
@@ -196,6 +221,10 @@ function CotacaoConteudo() {
     };
   }, [id]);
 
+  // =====================================================
+  // DESCARREGAR PDF
+  // =====================================================
+
   async function descarregarPDF() {
     if (!cotacao || aGerarPDF) return;
 
@@ -215,17 +244,32 @@ function CotacaoConteudo() {
     }
   }
 
+  // =====================================================
+  // IMPRIMIR
+  // =====================================================
+
   function imprimirCotacao() {
     window.print();
   }
 
+  // =====================================================
+  // CARREGAMENTO
+  // =====================================================
+
   if (carregando) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-cyan-500" />
+        <Loader2
+          className="h-8 w-8 animate-spin"
+          style={{ color: CORES.bordo }}
+        />
       </div>
     );
   }
+
+  // =====================================================
+  // ERRO
+  // =====================================================
 
   if (erro || !cotacao) {
     return (
@@ -242,7 +286,8 @@ function CotacaoConteudo() {
 
         <Link
           href="/"
-          className="mt-6 rounded-lg bg-slate-900 px-5 py-3 text-sm font-semibold text-white"
+          className="mt-6 rounded-lg px-5 py-3 text-sm font-semibold text-white"
+          style={{ backgroundColor: CORES.bordo }}
         >
           Voltar à página inicial
         </Link>
@@ -250,24 +295,41 @@ function CotacaoConteudo() {
     );
   }
 
+  // =====================================================
+  // DADOS DA COTAÇÃO
+  // =====================================================
+
   const isCompany = cotacao.customerType === "COMPANY";
 
-  const subtotalOriginal = numeroSeguro(
-    cotacao.subtotalOriginal ??
-    cotacao.items.reduce(
-      (soma, item) =>
-        soma +
-        numeroSeguro(
-          item.originalUnitPrice ?? item.unitPrice
-        ) * item.quantity,
-      0
-    )
+  const subtotalOriginalCalculado = cotacao.items.reduce(
+    (soma, item) =>
+      soma +
+      numeroSeguro(
+        item.originalUnitPrice ?? item.unitPrice
+      ) * item.quantity,
+    0
   );
 
-  const descontoTotal = numeroSeguro(
-    cotacao.discountTotal ??
-    Math.max(0, subtotalOriginal - numeroSeguro(cotacao.total))
+  const subtotalOriginalInformado = numeroSeguro(
+    cotacao.subtotalOriginal
   );
+
+  const subtotalOriginal =
+    subtotalOriginalInformado > 0
+      ? subtotalOriginalInformado
+      : subtotalOriginalCalculado;
+
+  const descontoTotalInformado = numeroSeguro(
+    cotacao.discountTotal
+  );
+
+  const descontoTotal =
+    descontoTotalInformado > 0
+      ? descontoTotalInformado
+      : Math.max(
+          0,
+          subtotalOriginal - numeroSeguro(cotacao.total)
+        );
 
   const totalPromocional = numeroSeguro(cotacao.total);
 
@@ -275,14 +337,21 @@ function CotacaoConteudo() {
     (item) => obterDadosPreco(item).temPromocao
   ).length;
 
+  // =====================================================
+  // INTERFACE
+  // =====================================================
+
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-8 print:bg-white print:p-0">
       <div className="mx-auto max-w-5xl">
 
+        {/* NAVEGAÇÃO E BOTÕES */}
+
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-cyan-600"
+            className="inline-flex items-center gap-2 text-sm font-medium transition hover:opacity-75"
+            style={{ color: CORES.bordo }}
           >
             <ArrowLeft size={18} />
             Voltar à loja
@@ -293,7 +362,8 @@ function CotacaoConteudo() {
               type="button"
               onClick={descarregarPDF}
               disabled={aGerarPDF}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#071B2D] px-5 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              style={{ backgroundColor: CORES.bordo }}
             >
               {aGerarPDF ? (
                 <Loader2 size={18} className="animate-spin" />
@@ -307,13 +377,16 @@ function CotacaoConteudo() {
             <button
               type="button"
               onClick={imprimirCotacao}
-              className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-5 py-3 text-sm font-semibold text-white hover:bg-cyan-700"
+              className="inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
+              style={{ backgroundColor: CORES.cinza }}
             >
               <Printer size={18} />
               Imprimir / Guardar PDF
             </button>
           </div>
         </div>
+
+        {/* ERRO PDF */}
 
         {erroPDF && (
           <div className="mb-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 print:hidden">
@@ -322,44 +395,68 @@ function CotacaoConteudo() {
           </div>
         )}
 
+        {/* DOCUMENTO DA COTAÇÃO */}
+
         <article className="overflow-hidden rounded-xl bg-white shadow-sm print:rounded-none print:shadow-none">
 
-          <header className="border-b-4 border-cyan-500 bg-slate-950 p-8 text-white">
-            <div className="flex flex-wrap items-start justify-between gap-6">
-              <div>
-                <h1 className="text-3xl font-black tracking-wide">
-                  MSW <span className="text-cyan-400">BUSINESS</span>
-                </h1>
+          {/* CABEÇALHO */}
 
-                <p className="mt-2 text-sm text-slate-300">
-                  Tecnologia, componentes e soluções electrónicas
-                </p>
+          <header
+            className="border-b-4 p-6 text-white sm:p-8"
+            style={{
+              backgroundColor: CORES.bordo,
+              borderColor: CORES.cinza,
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-6">
+
+              <div className="flex min-w-0 items-center">
+                <Image
+                  src="/msw_logo.png"
+                  alt="MSW BUSINESS"
+                  width={400}
+                  height={160}
+                  priority
+                  unoptimized
+                  className="h-auto w-[190px] object-contain sm:w-[230px]"
+                />
               </div>
 
               <div className="text-left sm:text-right">
-                <div className="flex items-center gap-2 text-cyan-400 sm:justify-end">
+                <div className="flex items-center gap-2 sm:justify-end">
                   <FileText size={22} />
-                  <span className="text-xl font-bold">COTAÇÃO</span>
+                  <span className="text-xl font-bold">
+                    COTAÇÃO
+                  </span>
                 </div>
 
-                <p className="mt-2 text-sm text-slate-300">
+                <p className="mt-2 text-sm text-white/90">
                   Nº {cotacao.quoteNumber}
                 </p>
 
-                <p className="mt-1 text-sm text-slate-300">
+                <p className="mt-1 text-sm text-white/90">
                   Emitida: {formatarData(cotacao.createdAt)}
                 </p>
               </div>
             </div>
           </header>
 
+          {/* CONTEÚDO */}
+
           <div className="space-y-8 p-6 sm:p-8">
+
+            {/* CLIENTE E ESTABELECIMENTO */}
 
             <section className="grid gap-8 sm:grid-cols-2">
 
+              {/* CLIENTE */}
+
               <div>
                 <h2 className="mb-4 flex items-center gap-2 font-bold text-slate-900">
-                  <User size={18} className="text-cyan-600" />
+                  <User
+                    size={18}
+                    style={{ color: CORES.bordo }}
+                  />
                   Dados do cliente
                 </h2>
 
@@ -379,14 +476,22 @@ function CotacaoConteudo() {
 
                   {isCompany && cotacao.company && (
                     <p className="flex items-center gap-2">
-                      <Building2 size={15} className="shrink-0 text-cyan-600" />
+                      <Building2
+                        size={15}
+                        className="shrink-0"
+                        style={{ color: CORES.cinza }}
+                      />
                       Empresa: {cotacao.company}
                     </p>
                   )}
 
                   {isCompany && cotacao.nuit && (
                     <p className="flex items-center gap-2">
-                      <Hash size={15} className="shrink-0 text-cyan-600" />
+                      <Hash
+                        size={15}
+                        className="shrink-0"
+                        style={{ color: CORES.cinza }}
+                      />
                       NUIT: {cotacao.nuit}
                     </p>
                   )}
@@ -412,9 +517,14 @@ function CotacaoConteudo() {
                 </div>
               </div>
 
+              {/* INFORMAÇÃO DA COTAÇÃO */}
+
               <div className="sm:text-right">
                 <h2 className="mb-4 flex items-center gap-2 font-bold text-slate-900 sm:justify-end">
-                  <CalendarDays size={18} className="text-cyan-600" />
+                  <CalendarDays
+                    size={18}
+                    style={{ color: CORES.bordo }}
+                  />
                   Informação da cotação
                 </h2>
 
@@ -434,7 +544,11 @@ function CotacaoConteudo() {
                   </p>
 
                   <div className="flex items-start gap-2 sm:justify-end">
-                    <MapPin size={16} className="mt-0.5 shrink-0 text-cyan-600" />
+                    <MapPin
+                      size={16}
+                      className="mt-0.5 shrink-0"
+                      style={{ color: CORES.cinza }}
+                    />
 
                     <p className="text-left sm:text-right">
                       <strong className="text-slate-900">
@@ -449,14 +563,25 @@ function CotacaoConteudo() {
               </div>
             </section>
 
+            {/* PRODUTOS E SERVIÇOS */}
+
             <section>
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-bold text-slate-900">
+                <h2
+                  className="text-lg font-bold"
+                  style={{ color: CORES.bordo }}
+                >
                   Produtos e serviços
                 </h2>
 
                 {quantidadeProdutosPromocionais > 0 && (
-                  <span className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">
+                  <span
+                    className="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold"
+                    style={{
+                      backgroundColor: "#F3E8EC",
+                      color: CORES.bordo,
+                    }}
+                  >
                     <BadgePercent size={15} />
                     {quantidadeProdutosPromocionais} produto(s) com desconto
                   </span>
@@ -465,13 +590,27 @@ function CotacaoConteudo() {
 
               <div className="overflow-x-auto rounded-lg border border-slate-200">
                 <table className="w-full min-w-[720px] text-left text-sm">
+
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+                    <tr
+                      className="border-b text-xs uppercase"
+                      style={{
+                        backgroundColor: CORES.bordo,
+                        color: CORES.branco,
+                        borderColor: CORES.cinza,
+                      }}
+                    >
                       <th className="px-3 py-3">Produto</th>
                       <th className="px-3 py-3 text-center">Qtd.</th>
-                      <th className="px-3 py-3 text-right">Preço unitário</th>
-                      <th className="px-3 py-3 text-right">Desconto</th>
-                      <th className="px-3 py-3 text-right">Total final</th>
+                      <th className="px-3 py-3 text-right">
+                        Preço unitário
+                      </th>
+                      <th className="px-3 py-3 text-right">
+                        Desconto
+                      </th>
+                      <th className="px-3 py-3 text-right">
+                        Total final
+                      </th>
                     </tr>
                   </thead>
 
@@ -497,7 +636,10 @@ function CotacaoConteudo() {
                                 />
                               ) : (
                                 <div className="flex h-12 w-12 items-center justify-center rounded-md bg-slate-100">
-                                  <FileText size={20} className="text-slate-400" />
+                                  <FileText
+                                    size={20}
+                                    className="text-slate-400"
+                                  />
                                 </div>
                               )}
 
@@ -507,7 +649,13 @@ function CotacaoConteudo() {
                                 </p>
 
                                 {preco.temPromocao && (
-                                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-bold uppercase text-emerald-700">
+                                  <span
+                                    className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold uppercase"
+                                    style={{
+                                      backgroundColor: "#F3E8EC",
+                                      color: CORES.bordo,
+                                    }}
+                                  >
                                     <Tag size={11} />
                                     Promoção
                                   </span>
@@ -520,6 +668,8 @@ function CotacaoConteudo() {
                             {item.quantity}
                           </td>
 
+                          {/* PREÇO UNITÁRIO */}
+
                           <td className="px-3 py-4 text-right">
                             {preco.temPromocao ? (
                               <div>
@@ -527,7 +677,7 @@ function CotacaoConteudo() {
                                   {formatarMoeda(preco.precoOriginal)}
                                 </p>
 
-                                <p className="font-bold text-emerald-700">
+                                <p className="font-bold text-slate-800">
                                   {formatarMoeda(preco.precoFinal)}
                                 </p>
                               </div>
@@ -538,25 +688,25 @@ function CotacaoConteudo() {
                             )}
                           </td>
 
+                          {/* DESCONTO - VERMELHO */}
+
                           <td className="px-3 py-4 text-right">
                             {preco.temPromocao ? (
                               <div>
-                                <p className="font-bold text-emerald-700">
+                                <p className="font-bold text-red-600">
                                   -{formatarMoeda(preco.descontoUnitario)}
                                 </p>
 
                                 <p className="text-xs text-slate-500">
                                   {preco.percentagemDesconto}% / unidade
                                 </p>
-
-                                <p className="mt-1 text-xs font-semibold text-emerald-700">
-                                  Poupança: {formatarMoeda(preco.descontoLinha)}
-                                </p>
                               </div>
                             ) : (
                               <span className="text-slate-400">—</span>
                             )}
                           </td>
+
+                          {/* TOTAL FINAL */}
 
                           <td className="px-3 py-4 text-right font-bold text-slate-900">
                             {formatarMoeda(preco.totalFinal)}
@@ -569,46 +719,69 @@ function CotacaoConteudo() {
               </div>
             </section>
 
-            <section className="flex justify-end">
-              <div className="w-full max-w-sm space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-5">
+            {/* RESUMO FINANCEIRO */}
 
-                <div className="flex justify-between gap-4 text-sm text-slate-600">
-                  <span>Subtotal original</span>
-                  <span className="font-semibold text-slate-900">
-                    {formatarMoeda(subtotalOriginal)}
-                  </span>
-                </div>
-
-                <div className="flex justify-between gap-4 text-sm text-emerald-700">
-                  <span className="flex items-center gap-2">
-                    <BadgePercent size={16} />
-                    Desconto total
-                  </span>
-
-                  <span className="font-bold">
-                    -{formatarMoeda(descontoTotal)}
-                  </span>
-                </div>
-
-                <div className="border-t border-slate-300 pt-3">
-                  <div className="flex items-center justify-between gap-4 text-lg font-black text-slate-950">
-                    <span>TOTAL FINAL</span>
-                    <span>{formatarMoeda(totalPromocional)}</span>
-                  </div>
-
+              <section className="flex justify-end">
+                <div
+                  className="w-full max-w-sm space-y-3 rounded-xl border p-5"
+                  style={{
+                    borderColor: "#E5E5E5",
+                    backgroundColor: "#F7F7F7",
+                  }}
+                >
                   {descontoTotal > 0 && (
-                    <p className="mt-2 flex items-center justify-end gap-1 text-xs font-semibold text-emerald-700">
-                      <CheckCircle2 size={14} />
-                      Está a poupar {formatarMoeda(descontoTotal)}
-                    </p>
+                    <>
+                      {/* SUBTOTAL ORIGINAL */}
+
+                      <div className="flex justify-between gap-4 text-sm text-slate-600">
+                        <span>Subtotal original</span>
+
+                        <span className="font-semibold text-slate-900">
+                          {formatarMoeda(subtotalOriginal)}
+                        </span>
+                      </div>
+
+                      {/* DESCONTO TOTAL */}
+
+                      <div className="flex justify-between gap-4 text-sm text-red-600">
+                        <span className="flex items-center gap-2">
+                          <BadgePercent size={16} />
+                          Desconto total
+                        </span>
+
+                        <span className="font-bold">
+                          -{formatarMoeda(descontoTotal)}
+                        </span>
+                      </div>
+                    </>
                   )}
+
+                  {/* TOTAL FINAL */}
+
+                  <div
+                    className="border-t pt-3"
+                    style={{ borderColor: CORES.cinza }}
+                  >
+                    <div className="flex items-center justify-between gap-4 text-lg font-black text-slate-900">
+                      <span>TOTAL FINAL</span>
+
+                      <span>{formatarMoeda(totalPromocional)}</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </section>
+              </section>
+
+            {/* OBSERVAÇÕES */}
 
             {cotacao.notes && (
-              <section className="border-t border-slate-200 pt-5">
-                <h2 className="mb-2 font-bold text-slate-900">
+              <section
+                className="border-t pt-5"
+                style={{ borderColor: "#E5E5E5" }}
+              >
+                <h2
+                  className="mb-2 font-bold"
+                  style={{ color: CORES.bordo }}
+                >
                   Observações
                 </h2>
 
@@ -618,10 +791,12 @@ function CotacaoConteudo() {
               </section>
             )}
 
+            {/* CARIMBO */}
+
             <section className="w-full pt-6 text-center print:break-inside-avoid">
               <div className="mx-auto flex w-full justify-center">
                 <Image
-                  src="/msw_carrimbo.png"
+                  src="/carrimbo.jpeg"
                   alt="Carimbo MSW BUSINESS"
                   width={220}
                   height={140}
@@ -632,8 +807,16 @@ function CotacaoConteudo() {
               </div>
             </section>
 
-            <footer className="border-t border-slate-200 pt-5 text-center text-xs text-slate-400 print:break-inside-avoid">
-              <p className="font-semibold text-slate-600">
+            {/* RODAPÉ */}
+
+            <footer
+              className="border-t pt-5 text-center text-xs text-slate-500 print:break-inside-avoid"
+              style={{ borderColor: "#E5E5E5" }}
+            >
+              <p
+                className="font-semibold"
+                style={{ color: CORES.bordo }}
+              >
                 MSW BUSINESS — Obrigado pela preferência.
               </p>
 
@@ -650,6 +833,8 @@ function CotacaoConteudo() {
         </article>
       </div>
 
+      {/* CONFIGURAÇÃO DE IMPRESSÃO */}
+
       <style jsx global>{`
         @page {
           size: A4;
@@ -657,10 +842,11 @@ function CotacaoConteudo() {
         }
 
         @media print {
+          html,
           body {
             background: white !important;
-            print-color-adjust: exact;
-            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
           }
 
           .print\\:hidden {
@@ -669,6 +855,22 @@ function CotacaoConteudo() {
 
           article {
             box-shadow: none !important;
+            border-radius: 0 !important;
+          }
+
+          header {
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
+          }
+
+          table thead {
+            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact !important;
+          }
+
+          section,
+          footer {
+            break-inside: avoid;
           }
         }
       `}</style>
@@ -676,12 +878,19 @@ function CotacaoConteudo() {
   );
 }
 
+// =====================================================
+// EXPORTAÇÃO
+// =====================================================
+
 export default function CotacaoPage() {
   return (
     <Suspense
       fallback={
         <div className="flex min-h-screen items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-cyan-500" />
+          <Loader2
+            className="h-8 w-8 animate-spin"
+            style={{ color: CORES.bordo }}
+          />
         </div>
       }
     >

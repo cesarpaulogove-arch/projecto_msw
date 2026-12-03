@@ -7,6 +7,8 @@ export interface ItemPDFEncomenda {
   preco: number;
   precoOriginal?: number | null;
   total: number;
+  image?: string | null;
+  images?: string[];
 }
 
 export interface DadosPDFEncomenda {
@@ -42,31 +44,134 @@ const formatarData = (data: string | Date) =>
     timeZone: "Africa/Maputo",
   });
 
-async function carregarImagem(
-  caminho: string
-): Promise<string | null> {
-  try {
-    const resposta = await fetch(caminho);
+// =====================================================
+// CARREGAR E CONVERTER IMAGENS
+// =====================================================
 
-    if (!resposta.ok) return null;
+async function carregarImagem(
+  caminho: string | null | undefined
+): Promise<string | null> {
+  if (!caminho?.trim()) return null;
+
+  let urlTemporaria: string | null = null;
+
+  try {
+    const resposta = await fetch(caminho, {
+      mode: "cors",
+      cache: "no-cache",
+    });
+
+    if (!resposta.ok) {
+      throw new Error(
+        `Erro HTTP ${resposta.status}: ${resposta.statusText}`
+      );
+    }
 
     const blob = await resposta.blob();
 
-    return await new Promise((resolve, reject) => {
-      const leitor = new FileReader();
+    if (!blob.type.startsWith("image/")) {
+      throw new Error(
+        `Formato inválido: ${blob.type}`
+      );
+    }
 
-      leitor.onload = () =>
-        resolve(leitor.result as string);
+    urlTemporaria = URL.createObjectURL(blob);
 
-      leitor.onerror = () =>
-        reject(new Error("Erro ao carregar imagem"));
+    const imagem = await new Promise<HTMLImageElement>(
+      (resolve, reject) => {
+        const img = new Image();
 
-      leitor.readAsDataURL(blob);
-    });
-  } catch {
+        img.onload = () => resolve(img);
+
+        img.onerror = () =>
+          reject(
+            new Error("Não foi possível descodificar a imagem")
+          );
+
+        img.src = urlTemporaria!;
+      }
+    );
+
+    const canvas = document.createElement("canvas");
+
+    canvas.width = imagem.naturalWidth;
+    canvas.height = imagem.naturalHeight;
+
+    const contexto = canvas.getContext("2d");
+
+    if (!contexto) {
+      throw new Error(
+        "Não foi possível criar o contexto Canvas"
+      );
+    }
+
+    contexto.fillStyle = "#FFFFFF";
+    contexto.fillRect(0, 0, canvas.width, canvas.height);
+
+    contexto.drawImage(
+      imagem,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    return canvas.toDataURL("image/jpeg", 0.9);
+  } catch (error) {
+    console.error(
+      "Erro ao carregar imagem:",
+      caminho,
+      error
+    );
+
     return null;
+  } finally {
+    if (urlTemporaria) {
+      URL.revokeObjectURL(urlTemporaria);
+    }
   }
 }
+
+// =====================================================
+// CARREGAR LOGÓTIPO ORIGINAL
+// =====================================================
+
+async function carregarLogo(): Promise<string> {
+  const resposta = await fetch("/msw_logo.png");
+
+  if (!resposta.ok) {
+    throw new Error(
+      "Não foi possível carregar o logótipo MSW BUSINESS."
+    );
+  }
+
+  const blob = await resposta.blob();
+
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+
+    leitor.onload = () => {
+      if (typeof leitor.result === "string") {
+        resolve(leitor.result);
+      } else {
+        reject(
+          new Error("Formato do logótipo inválido.")
+        );
+      }
+    };
+
+    leitor.onerror = () =>
+      reject(
+        new Error("Erro ao ler o logótipo.")
+      );
+
+    leitor.readAsDataURL(blob);
+  });
+}
+
+// =====================================================
+// GERAR PDF DA ENCOMENDA
+// =====================================================
 
 export async function gerarPDFEncomenda(
   dados: DadosPDFEncomenda
@@ -79,10 +184,17 @@ export async function gerarPDFEncomenda(
   const margem = 15;
   const larguraConteudo = larguraPagina - margem * 2;
 
-  const azulEscuro: [number, number, number] = [7, 27, 45];
-  const azul: [number, number, number] = [15, 75, 120];
-  const cinzento: [number, number, number] = [90, 90, 90];
+  // IDENTIDADE VISUAL MSW BUSINESS
+
+  const bordo: [number, number, number] = [92, 12, 35];
+  const cinzentoMedio: [number, number, number] = [125, 125, 125];
+  const branco: [number, number, number] = [255, 255, 255];
+
   const verde: [number, number, number] = [22, 130, 75];
+
+  const azulEscuro = bordo;
+  const azul = bordo;
+  const cinzento = cinzentoMedio;
 
   const alturaRodape = 23;
   const limiteConteudo = alturaPagina - 65;
@@ -93,8 +205,17 @@ export async function gerarPDFEncomenda(
 
   let y = 49;
 
-  const imagemCarimboPromise =
-    carregarImagem("/msw_carrimbo.png");
+  // Carregar logótipo antes de desenhar as páginas
+
+  let logoBase64: string | null = null;
+
+  try {
+    logoBase64 = await carregarLogo();
+  } catch (error) {
+    console.error("Erro ao carregar logótipo:", error);
+  }
+
+  const imagemCarimboPromise = carregarImagem("/carrimbo.jpeg");
 
   const temEntrega =
     typeof dados.distrito === "string" &&
@@ -146,6 +267,69 @@ export async function gerarPDFEncomenda(
     };
   });
 
+  console.log(
+    "PRODUTOS RECEBIDOS PELO PDF:",
+    dados.produtos.map((produto) => ({
+      nome: produto.nome,
+      image: produto.image,
+      images: produto.images,
+    }))
+  );
+
+  // =====================================================
+  // CARREGAR IMAGENS DOS PRODUTOS
+  // =====================================================
+
+  const produtosComImagem = await Promise.all(
+    calculosProdutos.map(async (produto) => {
+      const imagensDisponiveis = [
+        produto.image,
+        ...(Array.isArray(produto.images)
+          ? produto.images
+          : []),
+      ].filter(
+        (imagem): imagem is string =>
+          typeof imagem === "string" &&
+          imagem.trim() !== ""
+      );
+
+      let imagemBase64: string | null = null;
+      let imagemUtilizada: string | null = null;
+
+      for (const url of imagensDisponiveis) {
+        imagemBase64 = await carregarImagem(url);
+
+        if (imagemBase64) {
+          imagemUtilizada = url;
+          break;
+        }
+      }
+
+      if (!imagemBase64) {
+        console.warn(
+          "Não foi possível carregar nenhuma imagem do produto:",
+          produto.nome,
+          imagensDisponiveis
+        );
+      } else {
+        console.log(
+          "Imagem carregada para o PDF:",
+          produto.nome,
+          imagemUtilizada
+        );
+      }
+
+      return {
+        ...produto,
+        imagemBase64,
+      };
+    })
+  );
+
+  // =====================================================
+  // RESUMO DOS VALORES
+  // =====================================================
+
   const subtotalOriginal = calculosProdutos.reduce(
     (total, produto) => total + produto.totalOriginal,
     0
@@ -178,41 +362,97 @@ export async function gerarPDFEncomenda(
     ? Math.max(0, Number(dados.entrega) || 0)
     : 0;
 
-  // Total dos produtos já com desconto + entrega
   const totalPagar = subtotalAtual + custoEntrega;
 
   // =====================================================
-  // CABEÇALHO
+  // CABEÇALHO MSW BUSINESS
   // =====================================================
 
   const adicionarCabecalho = () => {
-    pdf.setFillColor(...azulEscuro);
-    pdf.rect(0, 0, larguraPagina, 38, "F");
+    // Fundo bordô
 
-    pdf.setTextColor(255, 255, 255);
+    pdf.setFillColor(...bordo);
+    pdf.rect(
+      0,
+      0,
+      larguraPagina,
+      38,
+      "F"
+    );
+
+    // Faixa inferior cinzenta
+
+    pdf.setFillColor(...cinzentoMedio);
+    pdf.rect(
+      0,
+      36,
+      larguraPagina,
+      2,
+      "F"
+    );
+
+    // Logótipo original, sem alterar as cores
+
+    // LOGÓTIPO MSW BUSINESS — FORMATO HORIZONTAL
+
+if (logoBase64) {
+  try {
+    const propriedades = pdf.getImageProperties(logoBase64);
+
+    const larguraMaxima = 55;
+    const alturaMaxima = 25;
+
+    // Mantém a proporção original do logótipo
+    const escala = Math.min(
+      larguraMaxima / propriedades.width,
+      alturaMaxima / propriedades.height
+    );
+
+    const larguraLogo = propriedades.width * escala;
+    const alturaLogo = propriedades.height * escala;
+
+    // Alinhamento vertical no banner
+    const posicaoX = margem;
+    const posicaoY = (36 - alturaLogo) / 2;
+
+    pdf.addImage(
+      logoBase64,
+      "PNG",
+      posicaoX,
+      posicaoY,
+      larguraLogo,
+      alturaLogo
+    );
+  } catch (error) {
+    console.error(
+      "Erro ao inserir logótipo:",
+      error
+    );
+  }
+}
+
+    // Referência
+
+    pdf.setTextColor(...branco);
     pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(20);
-
-    pdf.text("MSW BUSINESS", margem, 17);
-
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(10);
-
-    pdf.text("COMPROVATIVO DE COMPRA", margem, 25);
-
     pdf.setFontSize(9);
 
     pdf.text(
       `Referência: ${dados.orderNumber}`,
       larguraPagina - margem,
-      17,
+      15,
       { align: "right" }
     );
+
+    // Data
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
 
     pdf.text(
       `Data: ${formatarData(dados.data)}`,
       larguraPagina - margem,
-      25,
+      23,
       { align: "right" }
     );
 
@@ -255,7 +495,6 @@ export async function gerarPDFEncomenda(
     pdf.setTextColor(...cor);
 
     const linhas = pdf.splitTextToSize(texto, largura);
-
     const altura = linhas.length * 4 + 1.5;
 
     verificarEspaco(altura);
@@ -300,11 +539,7 @@ export async function gerarPDFEncomenda(
   pdf.setFontSize(9);
   pdf.setTextColor(...azul);
 
-  pdf.text(
-    "DADOS DO CLIENTE",
-    colunaEsquerda,
-    y
-  );
+  pdf.text("DADOS DO CLIENTE", colunaEsquerda, y);
 
   let yCliente = y + 6;
 
@@ -347,11 +582,7 @@ export async function gerarPDFEncomenda(
   pdf.setFontSize(9);
   pdf.setTextColor(...azul);
 
-  pdf.text(
-    "MSW BUSINESS",
-    colunaDireita,
-    y
-  );
+  pdf.text("MSW BUSINESS", colunaDireita, y);
 
   let yLoja = y + 6;
 
@@ -403,73 +634,73 @@ export async function gerarPDFEncomenda(
     pdf.setFontSize(11);
     pdf.setTextColor(...azul);
 
-    pdf.text(
-      "PRODUTOS DA COMPRA",
-      margem,
-      y
-    );
+    pdf.text("PRODUTOS DA COMPRA", margem, y);
 
     y += 8;
   };
 
-  // Colunas da tabela
-  const colunaProduto = margem + 2;
+  // COLUNAS DA TABELA
+
+  const colunaImagem = margem + 2;
+  const colunaProduto = margem + 19;
   const colunaQuantidade = 105;
   const colunaOriginal = 125;
   const colunaPreco = 158;
   const colunaTotal = larguraPagina - margem - 2;
 
-  const cabecalhoTabela = () => {
-    verificarEspaco(12);
+const cabecalhoTabela = () => {
+  verificarEspaco(14);
 
-    pdf.setFillColor(...azulEscuro);
+  pdf.setFillColor(...bordo);
 
-    pdf.rect(
-      margem,
-      y - 4.5,
-      larguraConteudo,
-      8,
-      "F"
-    );
+  pdf.rect(
+    margem,
+    y - 4.5,
+    larguraConteudo,
+    9,
+    "F"
+  );
 
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(7);
+  pdf.setTextColor(...branco);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(7);
 
-    pdf.text("Produto", colunaProduto, y);
-    pdf.text("Qtd.", colunaQuantidade, y);
-    pdf.text("Normal", colunaOriginal, y);
+  pdf.text("Imagem", colunaImagem, y);
+  pdf.text("Produto", colunaProduto, y);
+  pdf.text("Qtd.", colunaQuantidade, y);
+  pdf.text("Normal", colunaOriginal, y);
+  pdf.text("Actual", colunaPreco, y);
 
-    pdf.text(
-      "Actual",
-      colunaPreco,
-      y
-    );
+  pdf.text(
+    "Total",
+    colunaTotal,
+    y,
+    { align: "right" }
+  );
 
-    pdf.text(
-      "Total",
-      colunaTotal,
-      y,
-      { align: "right" }
-    );
+  y += 8;
 
-    y += 7;
-
-    pdf.setTextColor(0, 0, 0);
-  };
+  pdf.setTextColor(0, 0, 0);
+};
 
   tituloProdutos();
   cabecalhoTabela();
 
-  for (const produto of calculosProdutos) {
+  for (const produto of produtosComImagem) {
+    const larguraNome =
+      colunaQuantidade - colunaProduto - 5;
+
     const nomeLinhas = pdf.splitTextToSize(
       produto.nome,
-      colunaQuantidade - colunaProduto - 8
+      larguraNome
     );
 
+    const alturaTexto =
+      nomeLinhas.length * 4 + 2;
+
     const alturaLinha = Math.max(
-      produto.temDesconto ? 11 : 8,
-      nomeLinhas.length * 4 + 2
+      17,
+      alturaTexto + (produto.temDesconto ? 5 : 0)
     );
 
     if (y + alturaLinha + 3 > limiteConteudo) {
@@ -479,34 +710,98 @@ export async function gerarPDFEncomenda(
       cabecalhoTabela();
     }
 
+    const inicioLinha = y;
+
+    // IMAGEM DO PRODUTO
+
+    if (produto.imagemBase64) {
+      try {
+        pdf.addImage(
+          produto.imagemBase64,
+          "JPEG",
+          colunaImagem,
+          inicioLinha - 3,
+          13,
+          13,
+          undefined,
+          "FAST"
+        );
+      } catch (error) {
+        console.error(
+          "Erro ao inserir imagem no PDF:",
+          produto.nome,
+          error
+        );
+
+        pdf.setDrawColor(210, 210, 210);
+
+        pdf.rect(
+          colunaImagem,
+          inicioLinha - 3,
+          13,
+          13
+        );
+      }
+    } else {
+      pdf.setDrawColor(210, 210, 210);
+
+      pdf.rect(
+        colunaImagem,
+        inicioLinha - 3,
+        13,
+        13
+      );
+
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(5);
+      pdf.setTextColor(130, 130, 130);
+
+      pdf.text(
+        "Sem foto",
+        colunaImagem + 6.5,
+        inicioLinha + 4,
+        { align: "center" }
+      );
+    }
+
+    // NOME DO PRODUTO
+
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7);
     pdf.setTextColor(0, 0, 0);
 
-    pdf.text(nomeLinhas, colunaProduto, y);
+    pdf.text(
+      nomeLinhas,
+      colunaProduto,
+      inicioLinha
+    );
+
+    // QUANTIDADE
 
     pdf.text(
       String(produto.quantidade),
       colunaQuantidade,
-      y
+      inicioLinha
     );
 
     // PREÇO ORIGINAL
 
-    pdf.setTextColor(
-      produto.temDesconto ? 120 : 0,
-      produto.temDesconto ? 120 : 0,
-      produto.temDesconto ? 120 : 0
-    );
+    if (produto.temDesconto) {
+      pdf.setTextColor(120, 120, 120);
+    } else {
+      pdf.setTextColor(0, 0, 0);
+    }
 
     pdf.text(
       formatarPreco(produto.precoOriginal),
       colunaOriginal,
-      y,
+      inicioLinha,
       { align: "right" }
     );
 
     // PREÇO ACTUAL
+
+    pdf.setFont("helvetica", "bold");
 
     if (produto.temDesconto) {
       pdf.setTextColor(...verde);
@@ -517,18 +812,19 @@ export async function gerarPDFEncomenda(
     pdf.text(
       formatarPreco(produto.preco),
       colunaPreco,
-      y,
+      inicioLinha,
       { align: "right" }
     );
 
-    // TOTAL EFECTIVO DA LINHA
+    // TOTAL EFECTIVO
 
+    pdf.setFont("helvetica", "normal");
     pdf.setTextColor(0, 0, 0);
 
     pdf.text(
       formatarPreco(produto.totalAtual),
       colunaTotal,
-      y,
+      inicioLinha,
       { align: "right" }
     );
 
@@ -542,11 +838,13 @@ export async function gerarPDFEncomenda(
       pdf.text(
         `Desconto: ${formatarPreco(produto.desconto)} (${produto.percentagem}%)`,
         colunaProduto,
-        y + 5
+        inicioLinha + nomeLinhas.length * 4 + 2
       );
     }
 
-    y += alturaLinha;
+    // FINAL DA LINHA
+
+    y = inicioLinha + alturaLinha;
 
     pdf.setDrawColor(225, 225, 225);
 
@@ -560,22 +858,19 @@ export async function gerarPDFEncomenda(
     y += 3;
   }
 
+
   // =====================================================
   // RESUMO FINANCEIRO DA COMPRA
   // =====================================================
 
   const alturaResumo =
     31 +
-    7 * (
-      (temDesconto ? 1 : 0) +
-      (temEntrega ? 1 : 0)
-    );
+    (temDesconto ? 7 : 0) +
+    (temEntrega ? 7 : 0);
 
   y += 3;
 
   verificarEspaco(alturaResumo + 5);
-
-  // Fundo do resumo
 
   pdf.setFillColor(240, 244, 248);
 
@@ -589,33 +884,38 @@ export async function gerarPDFEncomenda(
     "F"
   );
 
-  // 1. Valor original
-
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9);
-  pdf.setTextColor(...cinzento);
-
-  pdf.text(
-    "Valor dos produtos sem desconto:",
-    margem + 4,
-    y
-  );
-
-  pdf.text(
-    formatarPreco(subtotalOriginal),
-    larguraPagina - margem - 4,
-    y,
-    { align: "right" }
-  );
-
-  y += 7;
-
-  // 2. Desconto aplicado
+  // =====================================================
+  // VALORES DOS PRODUTOS E DESCONTO
+  // SÓ APARECEM QUANDO EXISTE DESCONTO
+  // =====================================================
 
   if (temDesconto) {
+    // VALOR ORIGINAL
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(9);
+    pdf.setTextColor(...cinzento);
+
+    pdf.text(
+      "Valor dos produtos sem desconto:",
+      margem + 4,
+      y
+    );
+
+    pdf.text(
+      formatarPreco(subtotalOriginal),
+      larguraPagina - margem - 4,
+      y,
+      { align: "right" }
+    );
+
+    y += 7;
+
+    // DESCONTO APLICADO - VERMELHO
+
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(9);
-    pdf.setTextColor(...verde);
+    pdf.setTextColor(220, 38, 38);
 
     pdf.text(
       "Desconto aplicado:",
@@ -631,30 +931,32 @@ export async function gerarPDFEncomenda(
     );
 
     y += 7;
+
+    // VALOR DOS PRODUTOS COM DESCONTO
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(9);
+    pdf.setTextColor(0, 0, 0);
+
+    pdf.text(
+      "Valor dos produtos com desconto:",
+      margem + 4,
+      y
+    );
+
+    pdf.text(
+      formatarPreco(subtotalAtual),
+      larguraPagina - margem - 4,
+      y,
+      { align: "right" }
+    );
+
+    y += 7;
   }
 
-  // 3. Valor dos produtos com desconto
-
-  pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(9);
-  pdf.setTextColor(...azul);
-
-  pdf.text(
-    "Valor dos produtos com desconto:",
-    margem + 4,
-    y
-  );
-
-  pdf.text(
-    formatarPreco(subtotalAtual),
-    larguraPagina - margem - 4,
-    y,
-    { align: "right" }
-  );
-
-  y += 7;
-
-  // 4. Custo de entrega
+  // =====================================================
+  // ENTREGA
+  // =====================================================
 
   if (temEntrega) {
     pdf.setFont("helvetica", "normal");
@@ -677,11 +979,13 @@ export async function gerarPDFEncomenda(
     y += 7;
   }
 
-  // 5. Total final a pagar
+  // =====================================================
+  // TOTAL FINAL
+  // =====================================================
 
   y += 2;
 
-  pdf.setFillColor(...azulEscuro);
+  pdf.setFillColor(...bordo);
 
   pdf.roundedRect(
     margem + 2,
@@ -695,7 +999,7 @@ export async function gerarPDFEncomenda(
 
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(11);
-  pdf.setTextColor(255, 255, 255);
+  pdf.setTextColor(...branco);
 
   pdf.text(
     "TOTAL A PAGAR",
@@ -795,7 +1099,7 @@ export async function gerarPDFEncomenda(
 
     pdf.addImage(
       imagemCarimbo,
-      "PNG",
+      "JPEG",
       (larguraPagina - larguraCarimbo) / 2,
       posicaoCarimboY,
       larguraCarimbo,
@@ -827,7 +1131,7 @@ export async function gerarPDFEncomenda(
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(8);
-    pdf.setTextColor(...azulEscuro);
+    pdf.setTextColor(...bordo);
 
     pdf.text(
       "MSW BUSINESS | CONTACTOS",
@@ -838,7 +1142,7 @@ export async function gerarPDFEncomenda(
 
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
-    pdf.setTextColor(...cinzento);
+    pdf.setTextColor(...cinzentoMedio);
 
     pdf.text(
       "WhatsApp: 864 018 233",

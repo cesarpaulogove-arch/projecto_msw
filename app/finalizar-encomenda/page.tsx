@@ -50,8 +50,9 @@ interface ProdutoEncomendaPDF {
   total: number;
   totalOriginal?: number;
   desconto?: number;
+  image?: string | null;
+  images?: string[];
 }
-
 interface EncomendaCriada
   extends Omit<DadosPDFEncomenda, "produtos"> {
   id: string;
@@ -90,6 +91,8 @@ interface RespostaProdutoEncomenda {
   total: number;
   totalOriginal?: number | null;
   desconto?: number | null;
+  image?: string | null;
+  images?: string[] | null;
 }
 
 // =====================================================
@@ -447,69 +450,93 @@ export default function FinalizarEncomendaPage() {
   // NORMALIZAR PRODUTOS
   // ===================================================
 
-  function normalizarProduto(
-    produto: RespostaProdutoEncomenda
-  ): ProdutoEncomendaPDF {
-    const quantidade = Number(produto.quantidade) || 0;
-    const preco = Number(produto.preco) || 0;
+function normalizarProduto(
+  produto: RespostaProdutoEncomenda
+): ProdutoEncomendaPDF {
+  const quantidade = Number(produto.quantidade) || 0;
+  const preco = Number(produto.preco) || 0;
 
-    const precoOriginal =
-      produto.precoOriginal != null
-        ? Number(produto.precoOriginal)
-        : preco;
+  const precoOriginal =
+    produto.precoOriginal != null
+      ? Number(produto.precoOriginal)
+      : preco;
 
-    const total =
-      produto.total != null
-        ? Number(produto.total)
-        : preco * quantidade;
+  const total =
+    produto.total != null
+      ? Number(produto.total)
+      : preco * quantidade;
 
-    const totalOriginal =
-      produto.totalOriginal != null
-        ? Number(produto.totalOriginal)
-        : precoOriginal * quantidade;
+  const totalOriginal =
+    produto.totalOriginal != null
+      ? Number(produto.totalOriginal)
+      : precoOriginal * quantidade;
 
-    const desconto =
-      produto.desconto != null
-        ? Number(produto.desconto)
-        : Math.max(0, totalOriginal - total);
+  const desconto =
+    produto.desconto != null
+      ? Number(produto.desconto)
+      : Math.max(0, totalOriginal - total);
 
-    return {
-      nome: String(produto.nome || "Produto"),
-      quantidade,
-      preco,
-      precoOriginal,
-      total,
-      totalOriginal,
-      desconto,
-    };
-  }
+  return {
+    nome: String(produto.nome || "Produto"),
+    quantidade,
+    preco,
+    precoOriginal,
+    total,
+    totalOriginal,
+    desconto,
+
+    // Preservar imagens recebidas da API
+    image: produto.image?.trim() || null,
+
+    images: Array.isArray(produto.images)
+      ? produto.images.filter(
+          (imagem): imagem is string =>
+            typeof imagem === "string" &&
+            imagem.trim() !== ""
+        )
+      : [],
+  };
+}
 
   // ===================================================
   // PRODUTOS ALTERNATIVOS
   // ===================================================
 
-  function obterProdutosDoCarrinho(): ProdutoEncomendaPDF[] {
-    return itensSelecionados.map((item) => {
-      const produto = item.produto as typeof item.produto &
-        ProdutoComPromocao;
-
-      const precos = obterPrecosProduto(produto);
-
-      const total = precos.precoActual * item.quantidade;
-      const totalOriginal =
-        precos.precoOriginal * item.quantidade;
-
-      return {
-        nome: item.produto.name,
-        quantidade: item.quantidade,
-        preco: precos.precoActual,
-        precoOriginal: precos.precoOriginal,
-        total,
-        totalOriginal,
-        desconto: Math.max(0, totalOriginal - total),
+ function obterProdutosDoCarrinho(): ProdutoEncomendaPDF[] {
+  return itensSelecionados.map((item) => {
+    const produto = item.produto as typeof item.produto &
+      ProdutoComPromocao & {
+        image?: string | null;
+        images?: string[];
       };
-    });
-  }
+
+    const precos = obterPrecosProduto(produto);
+
+    const total = precos.precoActual * item.quantidade;
+    const totalOriginal =
+      precos.precoOriginal * item.quantidade;
+
+    return {
+      nome: item.produto.name,
+      quantidade: item.quantidade,
+      preco: precos.precoActual,
+      precoOriginal: precos.precoOriginal,
+      total,
+      totalOriginal,
+      desconto: Math.max(0, totalOriginal - total),
+
+      image: produto.image?.trim() || null,
+
+      images: Array.isArray(produto.images)
+        ? produto.images.filter(
+            (imagem): imagem is string =>
+              typeof imagem === "string" &&
+              imagem.trim() !== ""
+          )
+        : [],
+    };
+  });
+}
 
   // ===================================================
   // CONFIRMAR ENCOMENDA
@@ -648,6 +675,15 @@ export default function FinalizarEncomendaPage() {
                 normalizarProduto(produto)
             )
           : obterProdutosDoCarrinho();
+
+      console.log(
+        "PRODUTOS RECEBIDOS PELO PDF:",
+        produtosPDF.map((produto) => ({
+          nome: produto.nome,
+          image: produto.image,
+          images: produto.images,
+        }))
+      );
 
       const subtotalOriginalServidor = Number(
         dadosEncomenda.subtotalOriginal ??
@@ -1874,18 +1910,12 @@ export default function FinalizarEncomendaPage() {
                     </span>
                   </div>
 
-                  {temDescontoSelecionado && (
-                    <p className="mt-2 text-xs font-semibold text-green-700">
-                      Estás a poupar{" "}
-                      {formatarPreco(descontoTotalSelecionado)} nesta compra.
-                    </p>
-                  )}
-
-                  <p className="mt-2 text-xs text-gray-500">
-                    {zonaEntrega
-                      ? "A taxa de entrega foi adicionada automaticamente ao total. Os testes dos componentes serão realizados no acto da entrega."
-                      : "A entrega não foi seleccionada. O total corresponde apenas aos produtos seleccionados."}
-                  </p>
+           {zonaEntrega && (
+                <p>
+                  A taxa de entrega foi adicionada automaticamente ao total.
+                  Os testes dos componentes serão realizados no acto da entrega.
+                </p>
+              )}
                 </div>
               </div>
 

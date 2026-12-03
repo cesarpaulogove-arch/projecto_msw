@@ -10,12 +10,11 @@ export const CLIENT_SESSION_DURATION = 8 * 60 * 60;
 
 export interface ClientSession {
   userId: string;
-  phone: string | null;
-  email: string | null;
+  phone: string;
+  email: string;
   role: "CLIENTE";
   exp: number;
 }
-
 function getSecret(): string {
   const secret = process.env.AUTH_SECRET;
 
@@ -49,8 +48,8 @@ function safeCompare(a: string, b: string): boolean {
  */
 export function createClientSessionToken(user: {
   id: string;
-  phone: string | null;
-  email: string | null;
+  phone: string;
+  email: string;
 }): string {
   const payload: ClientSession = {
     userId: user.id,

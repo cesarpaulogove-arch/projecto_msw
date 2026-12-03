@@ -40,10 +40,10 @@ export default function Hero() {
   }, []);
 
   return (
-    <section className="w-full overflow-hidden bg-[#071B2D]">
+    <section className="relative mt-15 w-full overflow-hidden bg-white">
       <div className="relative h-[145px] w-full overflow-hidden sm:h-[175px] md:h-[210px] lg:h-[240px]">
 
-        {/* Carrossel */}
+        {/* CARROSSEL */}
         {imagens.map((imagem, index) => (
           <img
             key={imagem.src}
@@ -51,10 +51,10 @@ export default function Hero() {
             alt={imagem.alt}
             draggable={false}
             className={`absolute inset-0 h-full w-full object-fill transition-opacity duration-700 ease-in-out ${
-            indice === index
-              ? "opacity-100"
-              : "pointer-events-none opacity-0"
-          }`}
+              indice === index
+                ? "opacity-100"
+                : "pointer-events-none opacity-0"
+            }`}
           />
         ))}
 

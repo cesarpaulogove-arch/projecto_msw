@@ -65,6 +65,10 @@ export async function GET(request: NextRequest) {
   try {
     const sessao = await getClientSession();
 
+    // -------------------------------------------------
+    // CLIENTE AUTENTICADO
+    // -------------------------------------------------
+
     if (sessao) {
       const utilizador = await prisma.user.findUnique({
         where: { id: sessao.userId },
@@ -83,29 +87,28 @@ export async function GET(request: NextRequest) {
         utilizador.active &&
         utilizador.role === "CLIENTE"
       ) {
-        const telefoneConta = utilizador.phone
-          ? normalizarTelefone(utilizador.phone)
-          : "";
-
-        const ultimaEncomenda = telefoneConta
-          ? await prisma.order.findFirst({
-              where: {
-                OR: [
-                  { phone: telefoneConta },
-                  { phone: utilizador.phone! },
-                ],
-                address: { not: "A combinar" },
-              },
-              orderBy: { createdAt: "desc" },
-            })
-          : null;
+        // Procurar exclusivamente encomendas desta conta.
+        const ultimaEncomenda = await prisma.order.findFirst({
+          where: {
+            userId: utilizador.id,
+          },
+          orderBy: {
+            createdAt: "desc",
+          },
+          select: {
+            address: true,
+            customerType: true,
+            company: true,
+            nuit: true,
+          },
+        });
 
         return NextResponse.json(
           {
             success: true,
             autenticado: true,
             encontrado: true,
-            telefoneEmFalta: !telefoneConta,
+            telefoneEmFalta: !utilizador.phone,
             cliente: {
               nome: utilizador.name || "",
               telefone: utilizador.phone || "",
@@ -123,6 +126,10 @@ export async function GET(request: NextRequest) {
         );
       }
     }
+
+    // -------------------------------------------------
+    // VISITANTE — PESQUISAR PELO TELEFONE
+    // -------------------------------------------------
 
     const telefoneOriginal =
       request.nextUrl.searchParams.get("phone")?.trim() || "";
@@ -143,7 +150,9 @@ export async function GET(request: NextRequest) {
           { phone: telefoneOriginal },
         ],
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: {
+        createdAt: "desc",
+      },
       select: {
         customerType: true,
         customerName: true,
@@ -205,7 +214,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as EncomendaBody;
+
     const sessao = await getClientSession();
+
+    // -------------------------------------------------
+    // IDENTIFICAR CLIENTE AUTENTICADO
+    // -------------------------------------------------
 
     const utilizador = sessao
       ? await prisma.user.findUnique({
@@ -239,7 +253,10 @@ export async function POST(request: NextRequest) {
       customerType !== "INDIVIDUAL" &&
       customerType !== "COMPANY"
     ) {
-      return respostaErro("Tipo de cliente inválido.", 400);
+      return respostaErro(
+        "Tipo de cliente inválido.",
+        400
+      );
     }
 
     const nome = (
@@ -258,6 +275,7 @@ export async function POST(request: NextRequest) {
     ).trim();
 
     const telefone = normalizarTelefone(telefoneOriginal);
+
     const endereco = body.address?.trim() || "";
 
     const email = (
@@ -323,7 +341,6 @@ export async function POST(request: NextRequest) {
         ? distritoRecebido
         : null;
 
-    // A taxa é sempre determinada pelo servidor.
     const taxaEntregaNumero = distrito
       ? TAXAS_ENTREGA[distrito]
       : 0;
@@ -333,7 +350,7 @@ export async function POST(request: NextRequest) {
     );
 
     // -------------------------------------------------
-    // 3. ASSOCIAR TELEFONE À CONTA
+    // 3. VALIDAR TELEFONE DA CONTA
     // -------------------------------------------------
 
     if (
@@ -345,7 +362,9 @@ export async function POST(request: NextRequest) {
           phone: telefone,
           id: { not: clienteAutenticado.id },
         },
-        select: { id: true },
+        select: {
+          id: true,
+        },
       });
 
       if (telefoneEmUso) {
@@ -426,20 +445,36 @@ export async function POST(request: NextRequest) {
 
     const encomenda = await prisma.$transaction(
       async (tx) => {
+        // Associar telefone à conta, quando necessário.
         if (
           clienteAutenticado &&
           !clienteAutenticado.phone
         ) {
           await tx.user.update({
-            where: { id: clienteAutenticado.id },
-            data: { phone: telefone },
+            where: {
+              id: clienteAutenticado.id,
+            },
+            data: {
+              phone: telefone,
+            },
           });
         }
 
+        // Consultar produtos directamente na base de dados.
         const produtos = await tx.product.findMany({
           where: {
             id: { in: ids },
             active: true,
+          },
+          select: {
+            id: true,
+            name: true,
+            price: true,
+            oldPrice: true,
+            promotion: true,
+            inStock: true,
+            image: true,
+            images: true,
           },
         });
 
@@ -448,7 +483,7 @@ export async function POST(request: NextRequest) {
         }
 
         // -------------------------------------------------
-        // 7. CALCULAR PREÇOS E DESCONTOS
+        // 7. CALCULAR PREÇOS, DESCONTOS E IMAGENS
         // -------------------------------------------------
 
         const linhas = produtos.map((produto) => {
@@ -479,12 +514,17 @@ export async function POST(request: NextRequest) {
             : unitPrice;
 
           const total = unitPrice.mul(quantity);
+
           const originalTotal =
             originalUnitPrice.mul(quantity);
 
           return {
             productId: produto.id,
             productName: produto.name,
+
+            image: produto.image,
+            images: produto.images ?? [],
+
             quantity,
             unitPrice,
             originalUnitPrice,
@@ -510,16 +550,19 @@ export async function POST(request: NextRequest) {
         const descontoTotal =
           subtotalOriginal.sub(totalProdutos);
 
-        // Total geral = produtos com desconto + entrega.
         const total = totalProdutos.add(deliveryFee);
 
         // -------------------------------------------------
-        // 9. REGISTAR NA BASE DE DADOS
+        // 9. REGISTAR ENCOMENDA
         // -------------------------------------------------
 
         const novaEncomenda = await tx.order.create({
           data: {
             orderNumber: gerarReferencia(),
+
+            // Associação à conta autenticada.
+            // Visitantes continuam a poder encomendar.
+            userId: clienteAutenticado?.id ?? null,
 
             customerType,
             customerName: nome,
@@ -552,11 +595,37 @@ export async function POST(request: NextRequest) {
           },
         });
 
+        // -------------------------------------------------
+        // 10. REGISTAR ACTIVIDADE DA CONTA
+        // -------------------------------------------------
+
+        if (clienteAutenticado) {
+          await tx.userActivity.create({
+            data: {
+              userId: clienteAutenticado.id,
+              action: "ENCOMENDA_CRIADA",
+              description:
+                `Criou a encomenda ${novaEncomenda.orderNumber}.`,
+              metadata: {
+                orderId: novaEncomenda.id,
+                orderNumber: novaEncomenda.orderNumber,
+                total: total.toString(),
+              },
+            },
+          });
+        }
+
         return {
           ...novaEncomenda,
           subtotalOriginal,
           descontoTotal,
           totalProdutos,
+
+          produtosComImagem: linhas.map((item) => ({
+            productId: item.productId,
+            image: item.image,
+            images: item.images,
+          })),
         };
       },
       {
@@ -568,7 +637,7 @@ export async function POST(request: NextRequest) {
     );
 
     // -------------------------------------------------
-    // 10. ENVIAR NOTIFICAÇÃO POR EMAIL
+    // 11. ENVIAR NOTIFICAÇÃO POR EMAIL
     // -------------------------------------------------
 
     try {
@@ -672,7 +741,7 @@ export async function POST(request: NextRequest) {
     }
 
     // -------------------------------------------------
-    // 11. PREPARAR PRODUTOS PARA O PDF
+    // 12. PREPARAR PRODUTOS PARA O PDF
     // -------------------------------------------------
 
     const produtosPDF = encomenda.items.map((item) => {
@@ -684,19 +753,28 @@ export async function POST(request: NextRequest) {
 
       const desconto = totalOriginal.sub(item.total);
 
+      const produtoOriginal = encomenda.produtosComImagem.find(
+        (produto) => produto.productId === item.productId
+      );
+
       return {
         nome: item.productName,
         quantidade: item.quantity,
+
         preco: decimalParaNumero(item.unitPrice),
         precoOriginal: decimalParaNumero(precoOriginal),
+
         total: decimalParaNumero(item.total),
         totalOriginal: decimalParaNumero(totalOriginal),
         desconto: decimalParaNumero(desconto),
+
+        image: produtoOriginal?.image ?? null,
+        images: produtoOriginal?.images ?? [],
       };
     });
 
     // -------------------------------------------------
-    // 12. RESPOSTA DE SUCESSO
+    // 13. RESPOSTA DE SUCESSO
     // -------------------------------------------------
 
     return NextResponse.json(

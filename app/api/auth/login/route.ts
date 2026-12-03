@@ -11,6 +11,7 @@ import {
   CLIENT_SESSION_DURATION,
 } from "@/lib/client-session";
 
+const ADMIN_SESSION_COOKIE = "msw_admin_session";
 const ADMIN_SESSION_DURATION = 8 * 60 * 60;
 
 // =====================================================
@@ -79,10 +80,38 @@ function erro(mensagem: string, status: number) {
 export async function POST(request: NextRequest) {
   try {
     // =================================================
-    // 1. VALIDAR PEDIDO
+    // 1. VALIDAR ORIGEM
     // =================================================
 
-    const body = await request.json();
+    const origin = request.headers.get("origin");
+
+    if (origin) {
+      let originUrl: URL;
+
+      try {
+        originUrl = new URL(origin);
+      } catch {
+        return erro("Origem inválida.", 403);
+      }
+
+      if (originUrl.origin !== request.nextUrl.origin) {
+        return erro("Pedido não autorizado.", 403);
+      }
+    }
+
+    getSecret();
+
+    // =================================================
+    // 2. LER DADOS
+    // =================================================
+
+    let body: unknown;
+
+    try {
+      body = await request.json();
+    } catch {
+      return erro("O conteúdo enviado não é válido.", 400);
+    }
 
     if (
       !body ||
@@ -92,21 +121,21 @@ export async function POST(request: NextRequest) {
       return erro("Pedido inválido.", 400);
     }
 
-    getSecret();
+    const dados = body as Record<string, unknown>;
 
     const email =
-      typeof body.email === "string"
-        ? body.email.trim().toLowerCase()
+      typeof dados.email === "string"
+        ? dados.email.trim().toLowerCase()
         : "";
 
     const telefone =
-      typeof body.telefone === "string"
-        ? normalizarTelefone(body.telefone)
+      typeof dados.telefone === "string"
+        ? normalizarTelefone(dados.telefone)
         : "";
 
     const password =
-      typeof body.password === "string"
-        ? body.password
+      typeof dados.password === "string"
+        ? dados.password
         : "";
 
     if (email && telefone) {
@@ -124,7 +153,7 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 2. LOGIN DO GESTOR PELO .ENV
+    // 3. LOGIN DO GESTOR
     // =================================================
 
     const gestorEmail = process.env.GESTOR_EMAIL
@@ -153,10 +182,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (password.length > 128) {
-        return erro(
-          "Palavra-passe inválida.",
-          400
-        );
+        return erro("Palavra-passe inválida.", 400);
       }
 
       if (!safeCompare(password, gestorPassword)) {
@@ -176,7 +202,7 @@ export async function POST(request: NextRequest) {
       });
 
       response.cookies.set(
-        "msw_admin_session",
+        ADMIN_SESSION_COOKIE,
         token,
         {
           httpOnly: true,
@@ -188,6 +214,7 @@ export async function POST(request: NextRequest) {
       );
 
       // Limpar sessão anterior do cliente.
+
       response.cookies.set(
         CLIENT_SESSION_COOKIE,
         "",
@@ -204,7 +231,7 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 3. VALIDAR CREDENCIAIS DO CLIENTE
+    // 4. VALIDAR CREDENCIAIS DO CLIENTE
     // =================================================
 
     if (!password) {
@@ -215,10 +242,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (password.length > 128) {
-      return erro(
-        "Palavra-passe inválida.",
-        400
-      );
+      return erro("Palavra-passe inválida.", 400);
     }
 
     if (
@@ -239,7 +263,7 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 4. LOCALIZAR CLIENTE NO PRISMA
+    // 5. LOCALIZAR CLIENTE
     // =================================================
 
     const cliente = await prisma.user.findUnique({
@@ -270,19 +294,15 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 5. VERIFICAR SE A CONTA POSSUI PALAVRA-PASSE
+    // 6. VERIFICAR PALAVRA-PASSE
     // =================================================
 
     if (!cliente.password) {
       return erro(
-        "Esta conta ainda não possui uma palavra-passe MSW BUSINESS configurada. Conclui primeiro o processo de registo.",
+        "Esta conta ainda não possui uma palavra-passe configurada. Contacta o suporte.",
         401
       );
     }
-
-    // =================================================
-    // 6. VALIDAR PALAVRA-PASSE
-    // =================================================
 
     const credenciaisValidas = await bcrypt.compare(
       password,
@@ -300,6 +320,19 @@ export async function POST(request: NextRequest) {
     // 7. CRIAR SESSÃO DO CLIENTE
     // =================================================
 
+
+    // =================================================
+    // 7. REGISTAR ACTIVIDADE E CRIAR SESSÃO
+    // =================================================
+
+    await prisma.userActivity.create({
+      data: {
+        userId: cliente.id,
+        action: "LOGIN",
+        description: "Iniciou sessão na sua conta.",
+      },
+    });
+
     const token = createClientSessionToken({
       id: cliente.id,
       phone: cliente.phone,
@@ -314,6 +347,7 @@ export async function POST(request: NextRequest) {
         id: cliente.id,
         nome: cliente.name,
         telefone: cliente.phone,
+        email: cliente.email,
       },
     });
 
@@ -330,8 +364,9 @@ export async function POST(request: NextRequest) {
     );
 
     // Limpar sessão anterior do gestor.
+
     response.cookies.set(
-      "msw_admin_session",
+      ADMIN_SESSION_COOKIE,
       "",
       {
         httpOnly: true,
@@ -344,11 +379,12 @@ export async function POST(request: NextRequest) {
 
     return response;
 
+
   } catch (error) {
     console.error("Erro no login:", error);
 
     return erro(
-      "Não foi possível efectuar o login.",
+      "Não foi possível efectuar o login. Tenta novamente.",
       500
     );
   }

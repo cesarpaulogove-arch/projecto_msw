@@ -997,13 +997,6 @@ export default function SolicitarCotacaoPage() {
 
                   </div>
 
-                  {sessaoCliente && (
-                    <p className="mt-5 rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-800">
-                      Os dados pessoais são provenientes da sua conta.
-                      Pode escolher o tipo de cliente e preencher os dados
-                      específicos da empresa para esta cotação.
-                    </p>
-                  )}
 
                   <p className="mt-3 rounded-lg bg-cyan-50 p-3 text-sm text-cyan-800">
                     <strong>Nota:</strong> A cotação terá validade automática

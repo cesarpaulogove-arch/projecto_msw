@@ -35,16 +35,30 @@ export interface DadosPDFCotacao {
   items: ItemPDFCotacao[];
 }
 
+// =====================================================
+// IDENTIDADE VISUAL MSW BUSINESS
+// =====================================================
+
 const COR = {
-  azul: [7, 27, 45] as [number, number, number],
-  ciano: [6, 182, 212] as [number, number, number],
-  cinza: [100, 116, 139] as [number, number, number],
-  claro: [241, 245, 249] as [number, number, number],
-  escuro: [15, 23, 42] as [number, number, number],
-  desconto: [16, 150, 100] as [number, number, number],
+  bordo: [92, 12, 35] as [number, number, number],
+  cinzaMedio: [125, 125, 125] as [number, number, number],
+  branco: [255, 255, 255] as [number, number, number],
+
+  azul: [92, 12, 35] as [number, number, number],
+  ciano: [125, 125, 125] as [number, number, number],
+  cinza: [100, 100, 100] as [number, number, number],
+  claro: [245, 245, 245] as [number, number, number],
+  escuro: [45, 45, 45] as [number, number, number],
+  desconto: [16, 130, 75] as [number, number, number],
 };
 
 const MARGEM = 15;
+const ALTURA_CABECALHO = 43;
+const LIMITE_RODAPE = 27;
+
+// =====================================================
+// FUNÇÕES AUXILIARES
+// =====================================================
 
 function numeroSeguro(
   valor: string | number | null | undefined
@@ -88,36 +102,93 @@ function textoSeguro(valor?: string | null): string {
   return valor?.trim() || "Não indicado";
 }
 
-async function carregarCarimbo(): Promise<string | null> {
-  try {
-    const resposta = await fetch("/msw_carrimbo.png");
+// =====================================================
+// CONVERTER BLOB PARA BASE64
+// =====================================================
 
-    if (!resposta.ok) return null;
+function blobParaBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const leitor = new FileReader();
+
+    leitor.onload = () => {
+      if (typeof leitor.result === "string") {
+        resolve(leitor.result);
+      } else {
+        reject(new Error("Não foi possível converter a imagem."));
+      }
+    };
+
+    leitor.onerror = () => {
+      reject(new Error("Erro ao ler a imagem."));
+    };
+
+    leitor.readAsDataURL(blob);
+  });
+}
+
+// =====================================================
+// CARREGAR LOGÓTIPO ORIGINAL
+// =====================================================
+
+async function carregarLogo(): Promise<string | null> {
+  try {
+    const resposta = await fetch("/msw_logo.png", {
+      cache: "no-cache",
+    });
+
+    if (!resposta.ok) {
+      throw new Error(
+        `Não foi possível carregar o logótipo: ${resposta.status}`
+      );
+    }
 
     const blob = await resposta.blob();
 
-    return await new Promise((resolve, reject) => {
-      const leitor = new FileReader();
+    if (!blob.type.startsWith("image/")) {
+      throw new Error("O ficheiro do logótipo não é uma imagem válida.");
+    }
 
-      leitor.onload = () => {
-        resolve(
-          typeof leitor.result === "string"
-            ? leitor.result
-            : null
-        );
-      };
-
-      leitor.onerror = () => {
-        reject(new Error("Erro ao carregar carimbo."));
-      };
-
-      leitor.readAsDataURL(blob);
-    });
+    return await blobParaBase64(blob);
   } catch (error) {
-    console.error("Não foi possível carregar o carimbo:", error);
+    console.error("Erro ao carregar logótipo:", error);
     return null;
   }
 }
+
+// =====================================================
+// CARREGAR CARIMBO ORIGINAL
+// =====================================================
+
+async function carregarCarimbo(): Promise<string | null> {
+  try {
+    const resposta = await fetch("/carrimbo.jpeg", {
+      cache: "no-store",
+    });
+
+    if (!resposta.ok) {
+      throw new Error(
+        `Erro ao carregar carimbo: ${resposta.status}`
+      );
+    }
+
+    const blob = await resposta.blob();
+
+    if (!blob.type.includes("jpeg") && !blob.type.includes("jpg")) {
+      throw new Error(
+        `Formato inesperado do carimbo: ${blob.type}`
+      );
+    }
+
+    return await blobParaBase64(blob);
+  } catch (error) {
+    console.error("Erro ao carregar carimbo:", error);
+    return null;
+  }
+}
+
+// =====================================================
+// GERAR PDF DA COTAÇÃO
+// =====================================================
 
 export async function gerarPDFCotacao(
   dados: DadosPDFCotacao
@@ -127,7 +198,9 @@ export async function gerarPDFCotacao(
     !dados.quoteNumber ||
     !dados.items?.length
   ) {
-    throw new Error("Os dados da cotação estão incompletos.");
+    throw new Error(
+      "Os dados da cotação estão incompletos."
+    );
   }
 
   const pdf = new jsPDF({
@@ -144,7 +217,16 @@ export async function gerarPDFCotacao(
   let y = 15;
 
   // =====================================================
-  // 1. CALCULAR PREÇOS E DESCONTOS POR PRODUTO
+  // 1. CARREGAR RECURSOS
+  // =====================================================
+
+  const [logoBase64, imagemCarimbo] = await Promise.all([
+    carregarLogo(),
+    carregarCarimbo(),
+  ]);
+
+  // =====================================================
+  // 2. CALCULAR PREÇOS E DESCONTOS POR PRODUTO
   // =====================================================
 
   const produtosCalculados = dados.items.map((item) => {
@@ -171,21 +253,17 @@ export async function gerarPDFCotacao(
 
     const totalOriginal = precoOriginal * quantidade;
 
-    // O total recebido do backend representa o valor final
-    // desta linha, já com os descontos aplicados.
     const totalInformado = Number(item.total);
 
     const totalFinal = Number.isFinite(totalInformado)
       ? Math.max(0, totalInformado)
       : precoFinal * quantidade;
 
-    // Desconto real aplicado à linha.
     const desconto = Math.max(
       0,
       totalOriginal - totalFinal
     );
 
-    // Preço unitário efectivo após o desconto.
     const precoUnitarioEfetivo =
       quantidade > 0
         ? totalFinal / quantidade
@@ -236,51 +314,79 @@ export async function gerarPDFCotacao(
           subtotalOriginal - subtotalFinalCalculado
         );
 
-  // O total geral do backend continua a ser a referência.
   const totalPagar = Math.max(
     0,
     numeroSeguro(dados.total)
   );
 
   // =====================================================
-  // 2. CARIMBO
-  // =====================================================
-
-  const imagemCarimboPromise = carregarCarimbo();
-
-  // =====================================================
-  // 3. CABEÇALHO
+  // 3. CABEÇALHO MSW BUSINESS
   // =====================================================
 
   function adicionarCabecalho() {
-    pdf.setFillColor(...COR.azul);
-    pdf.rect(0, 0, larguraPagina, 43, "F");
+    // Fundo bordô
+    pdf.setFillColor(...COR.bordo);
 
-    pdf.setFillColor(...COR.ciano);
-    pdf.rect(0, 43, larguraPagina, 2, "F");
-
-    pdf.setTextColor(255, 255, 255);
-    pdf.setFont("helvetica", "bold");
-    pdf.setFontSize(23);
-
-    pdf.text("MSW", MARGEM, 19);
-
-    const larguraMSW = pdf.getTextWidth("MSW");
-
-    pdf.setTextColor(...COR.ciano);
-    pdf.text(" BUSINESS", MARGEM + larguraMSW, 19);
-
-    pdf.setTextColor(220, 230, 240);
-    pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(9);
-
-    pdf.text(
-      "Tecnologia, componentes e soluções electronicas",
-      MARGEM,
-      26
+    pdf.rect(
+      0,
+      0,
+      larguraPagina,
+      ALTURA_CABECALHO,
+      "F"
     );
 
-    pdf.setTextColor(...COR.ciano);
+    // Faixa inferior cinza médio
+    pdf.setFillColor(...COR.cinzaMedio);
+
+    pdf.rect(
+      0,
+      41,
+      larguraPagina,
+      2,
+      "F"
+    );
+
+    // Logótipo original com proporção preservada
+    if (logoBase64) {
+      try {
+        const propriedades = pdf.getImageProperties(
+          logoBase64
+        );
+
+        const larguraMaxima = 65;
+        const alturaMaxima = 32;
+
+        const escala = Math.min(
+          larguraMaxima / propriedades.width,
+          alturaMaxima / propriedades.height
+        );
+
+        const larguraLogo = propriedades.width * escala;
+        const alturaLogo = propriedades.height * escala;
+
+        const posicaoX = MARGEM;
+
+        const posicaoY =
+          (41 - alturaLogo) / 2;
+
+        pdf.addImage(
+          logoBase64,
+          propriedades.fileType,
+          posicaoX,
+          posicaoY,
+          larguraLogo,
+          alturaLogo
+        );
+      } catch (error) {
+        console.error(
+          "Erro ao inserir logótipo:",
+          error
+        );
+      }
+    }
+
+    // Título da cotação
+    pdf.setTextColor(...COR.branco);
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(17);
 
@@ -291,7 +397,7 @@ export async function gerarPDFCotacao(
       { align: "right" }
     );
 
-    pdf.setTextColor(255, 255, 255);
+    // Número da cotação
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(9);
 
@@ -302,12 +408,15 @@ export async function gerarPDFCotacao(
       { align: "right" }
     );
 
+    // Data de emissão
     pdf.text(
       `Emitida: ${dataFormatada(dados.createdAt)}`,
       larguraPagina - MARGEM,
       31,
       { align: "right" }
     );
+
+    pdf.setTextColor(0, 0, 0);
   }
 
   // =====================================================
@@ -317,7 +426,7 @@ export async function gerarPDFCotacao(
   function adicionarRodape() {
     const rodapeY = alturaPagina - 15;
 
-    pdf.setDrawColor(210, 220, 230);
+    pdf.setDrawColor(...COR.cinzaMedio);
 
     pdf.line(
       MARGEM,
@@ -326,7 +435,7 @@ export async function gerarPDFCotacao(
       rodapeY - 7
     );
 
-    pdf.setTextColor(...COR.azul);
+    pdf.setTextColor(...COR.bordo);
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(8);
 
@@ -347,6 +456,8 @@ export async function gerarPDFCotacao(
       { align: "center" }
     );
 
+    pdf.setFontSize(7);
+
     pdf.text(
       "Alto-Mae, cruzamento entre a Av. Mario Nguabi e a Rua da Guine, Maputo.",
       larguraPagina / 2,
@@ -366,7 +477,7 @@ export async function gerarPDFCotacao(
   }
 
   function verificarEspaco(altura: number) {
-    const limite = alturaPagina - 27;
+    const limite = alturaPagina - LIMITE_RODAPE;
 
     if (y + altura > limite) {
       novaPagina();
@@ -385,7 +496,7 @@ export async function gerarPDFCotacao(
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(11);
-    pdf.setTextColor(...COR.azul);
+    pdf.setTextColor(...COR.bordo);
 
     pdf.text(titulo, MARGEM, y);
     y += 7;
@@ -395,9 +506,12 @@ export async function gerarPDFCotacao(
   // 7. CLIENTE E LOJA
   // =====================================================
 
-  tituloSecao("INFORMACOES DO CLIENTE E ESTABELECIMENTO");
+  tituloSecao(
+    "INFORMACOES DO CLIENTE E ESTABELECIMENTO"
+  );
 
   const larguraColuna = (larguraUtil - 10) / 2;
+
   const colunaEsquerda = MARGEM;
   const colunaDireita = MARGEM + larguraColuna + 10;
 
@@ -441,7 +555,7 @@ export async function gerarPDFCotacao(
     "F"
   );
 
-  pdf.setDrawColor(210, 220, 230);
+  pdf.setDrawColor(...COR.cinzaMedio);
 
   pdf.line(
     larguraPagina / 2,
@@ -462,7 +576,10 @@ export async function gerarPDFCotacao(
       pdf.setFontSize(8);
       pdf.setTextColor(...COR.escuro);
 
-      const partes = pdf.splitTextToSize(linha, largura);
+      const partes = pdf.splitTextToSize(
+        linha,
+        largura
+      );
 
       pdf.text(partes, x, posicaoY);
 
@@ -484,7 +601,10 @@ export async function gerarPDFCotacao(
     larguraColuna - 4
   );
 
-  y += Math.max(43, fimCliente - y + 5) + 7;
+  y += Math.max(
+    43,
+    fimCliente - y + 5
+  ) + 7;
 
   // =====================================================
   // 8. INFORMAÇÃO DA COTAÇÃO
@@ -533,7 +653,7 @@ export async function gerarPDFCotacao(
   };
 
   function cabecalhoTabela() {
-    pdf.setFillColor(...COR.azul);
+    pdf.setFillColor(...COR.bordo);
 
     pdf.rect(
       MARGEM,
@@ -545,9 +665,13 @@ export async function gerarPDFCotacao(
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(6.5);
-    pdf.setTextColor(255, 255, 255);
+    pdf.setTextColor(...COR.branco);
 
-    pdf.text("PRODUTO", colunas.produto, y + 1);
+    pdf.text(
+      "PRODUTO",
+      colunas.produto,
+      y + 1
+    );
 
     pdf.text(
       "QTD.",
@@ -588,7 +712,7 @@ export async function gerarPDFCotacao(
 
   produtosCalculados.forEach((item) => {
     const nomeProduto = pdf.splitTextToSize(
-      item.productName,
+      item.productName || "Produto sem nome",
       75
     );
 
@@ -599,12 +723,13 @@ export async function gerarPDFCotacao(
 
     const alturaDesconto = item.temDesconto ? 5 : 0;
 
-    verificarEspaco(
-      alturaLinha + alturaDesconto + 7
-    );
+    const alturaNecessaria =
+      alturaLinha + alturaDesconto + 7;
 
-    // Se uma nova página foi criada, repete o cabeçalho.
-    if (y === 53) {
+    const limite = alturaPagina - LIMITE_RODAPE;
+
+    if (y + alturaNecessaria > limite) {
+      novaPagina();
       tituloSecao("PRODUTOS E SERVICOS");
       cabecalhoTabela();
     }
@@ -643,7 +768,9 @@ export async function gerarPDFCotacao(
     );
 
     pdf.setTextColor(
-      ...(item.temDesconto ? COR.desconto : COR.escuro)
+      ...(item.temDesconto
+        ? COR.desconto
+        : COR.escuro)
     );
 
     pdf.text(
@@ -655,7 +782,7 @@ export async function gerarPDFCotacao(
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(7);
-    pdf.setTextColor(...COR.azul);
+    pdf.setTextColor(...COR.bordo);
 
     pdf.text(
       moeda(item.totalFinal, moedaCotacao),
@@ -680,7 +807,7 @@ export async function gerarPDFCotacao(
       y += 4;
     }
 
-    pdf.setDrawColor(225, 232, 240);
+    pdf.setDrawColor(...COR.cinzaMedio);
 
     pdf.line(
       MARGEM,
@@ -696,14 +823,17 @@ export async function gerarPDFCotacao(
   // 11. RESUMO FINANCEIRO
   // =====================================================
 
-  const alturaResumo = descontoTotal > 0 ? 34 : 24;
+  const alturaResumo =
+    descontoTotal > 0 ? 34 : 24;
 
   verificarEspaco(alturaResumo + 12);
 
   y += 5;
 
   const larguraResumo = 85;
-  const xResumo = larguraPagina - MARGEM - larguraResumo;
+
+  const xResumo =
+    larguraPagina - MARGEM - larguraResumo;
 
   pdf.setFillColor(...COR.claro);
 
@@ -758,7 +888,7 @@ export async function gerarPDFCotacao(
     resumoY += 7;
   }
 
-  pdf.setDrawColor(210, 220, 230);
+  pdf.setDrawColor(...COR.cinzaMedio);
 
   pdf.line(
     xResumo + 5,
@@ -769,7 +899,7 @@ export async function gerarPDFCotacao(
 
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(10);
-  pdf.setTextColor(...COR.azul);
+  pdf.setTextColor(...COR.bordo);
 
   pdf.text(
     "TOTAL",
@@ -796,13 +926,19 @@ export async function gerarPDFCotacao(
       larguraUtil - 4
     );
 
-    verificarEspaco(observacoes.length * 4 + 14);
+    verificarEspaco(
+      observacoes.length * 4 + 14
+    );
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(10);
-    pdf.setTextColor(...COR.azul);
+    pdf.setTextColor(...COR.bordo);
 
-    pdf.text("OBSERVACOES", MARGEM, y);
+    pdf.text(
+      "OBSERVACOES",
+      MARGEM,
+      y
+    );
 
     y += 6;
 
@@ -832,7 +968,9 @@ export async function gerarPDFCotacao(
     larguraUtil
   );
 
-  verificarEspaco(mensagemLinhas.length * 4 + 10);
+  verificarEspaco(
+    mensagemLinhas.length * 4 + 10
+  );
 
   pdf.setFont("helvetica", "italic");
   pdf.setFontSize(8);
@@ -851,27 +989,35 @@ export async function gerarPDFCotacao(
   // 14. CARIMBO
   // =====================================================
 
-  const imagemCarimbo = await imagemCarimboPromise;
-
   const larguraCarimbo = 45;
   const alturaCarimbo = 29;
 
-  if (y + alturaCarimbo > alturaPagina - 23) {
-    novaPagina();
-  }
-
   if (imagemCarimbo) {
+    if (y + alturaCarimbo > alturaPagina - LIMITE_RODAPE) {
+      novaPagina();
+    }
+
     const xCarimbo =
       (larguraPagina - larguraCarimbo) / 2;
 
-    pdf.addImage(
-      imagemCarimbo,
-      "PNG",
-      xCarimbo,
-      y,
-      larguraCarimbo,
-      alturaCarimbo
-    );
+    try {
+      const propriedadesCarimbo =
+        pdf.getImageProperties(imagemCarimbo);
+
+      pdf.addImage(
+        imagemCarimbo,
+        propriedadesCarimbo.fileType,
+        xCarimbo,
+        y,
+        larguraCarimbo,
+        alturaCarimbo
+      );
+    } catch (error) {
+      console.error(
+        "Erro ao inserir carimbo:",
+        error
+      );
+    }
   }
 
   // =====================================================
@@ -880,7 +1026,11 @@ export async function gerarPDFCotacao(
 
   const totalPaginas = pdf.getNumberOfPages();
 
-  for (let pagina = 1; pagina <= totalPaginas; pagina++) {
+  for (
+    let pagina = 1;
+    pagina <= totalPaginas;
+    pagina++
+  ) {
     pdf.setPage(pagina);
     adicionarRodape();
   }
@@ -889,5 +1039,7 @@ export async function gerarPDFCotacao(
   // 16. GUARDAR PDF
   // =====================================================
 
-  pdf.save(`Cotacao-${dados.quoteNumber}.pdf`);
+  pdf.save(
+    `Cotacao-${dados.quoteNumber}.pdf`
+  );
 }

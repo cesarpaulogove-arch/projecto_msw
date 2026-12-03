@@ -11,10 +11,11 @@ import {
   CLIENT_SESSION_DURATION,
 } from "@/lib/client-session";
 
-import {
-  verifyGoogleRegistrationToken,
-  GOOGLE_REGISTRATION_COOKIE,
-} from "@/lib/google-registration";
+const ADMIN_SESSION_COOKIE = "msw_admin_session";
+
+// =====================================================
+// FUNÇÕES AUXILIARES
+// =====================================================
 
 function normalizarTelefone(phone: string): string {
   return phone.replace(/[\s()-]/g, "");
@@ -30,11 +31,15 @@ function erro(mensagem: string, status: number) {
   );
 }
 
+// =====================================================
+// POST - REGISTO DE NOVO CLIENTE
+// =====================================================
+
 export async function POST(request: NextRequest) {
   try {
-    // =====================================================
-    // 1. VALIDAR A ORIGEM DO PEDIDO
-    // =====================================================
+    // =================================================
+    // 1. VALIDAR ORIGEM DO PEDIDO
+    // =================================================
 
     const origin = request.headers.get("origin");
 
@@ -47,44 +52,24 @@ export async function POST(request: NextRequest) {
     try {
       originUrl = new URL(origin);
     } catch {
-      return erro("Origem do pedido inválida.", 403);
+      return erro("Origem inválida.", 403);
     }
 
     if (originUrl.origin !== request.nextUrl.origin) {
       return erro("Pedido não autorizado.", 403);
     }
 
-    // =====================================================
-    // 2. VALIDAR A AUTORIZAÇÃO TEMPORÁRIA DO GOOGLE
-    // =====================================================
+    // =================================================
+    // 2. LER E VALIDAR O CORPO DO PEDIDO
+    // =================================================
 
-    const registrationToken = request.cookies.get(
-      GOOGLE_REGISTRATION_COOKIE
-    )?.value;
+    let body: unknown;
 
-    if (!registrationToken) {
-      return erro(
-        "A autorização de registo expirou. Volta a entrar com o Google.",
-        401
-      );
+    try {
+      body = await request.json();
+    } catch {
+      return erro("O conteúdo enviado não é válido.", 400);
     }
-
-    const googleData = verifyGoogleRegistrationToken(
-      registrationToken
-    );
-
-    if (!googleData) {
-      return erro(
-        "A autorização de registo é inválida ou expirou. Volta a entrar com o Google.",
-        401
-      );
-    }
-
-    // =====================================================
-    // 3. VALIDAR OS DADOS RECEBIDOS
-    // =====================================================
-
-    const body = await request.json();
 
     if (
       !body ||
@@ -94,34 +79,53 @@ export async function POST(request: NextRequest) {
       return erro("Dados inválidos.", 400);
     }
 
+    const dados = body as Record<string, unknown>;
+
     const nome =
-      typeof body.nome === "string"
-        ? body.nome.trim()
+      typeof dados.nome === "string"
+        ? dados.nome.trim()
+        : "";
+
+    const email =
+      typeof dados.email === "string"
+        ? dados.email.trim().toLowerCase()
         : "";
 
     const telefone =
-      typeof body.telefone === "string"
-        ? normalizarTelefone(body.telefone)
+      typeof dados.telefone === "string"
+        ? normalizarTelefone(dados.telefone)
         : "";
 
     const password =
-      typeof body.password === "string"
-        ? body.password
+      typeof dados.password === "string"
+        ? dados.password
         : "";
 
     const confirmarPassword =
-      typeof body.confirmarPassword === "string"
-        ? body.confirmarPassword
+      typeof dados.confirmarPassword === "string"
+        ? dados.confirmarPassword
         : "";
+
+    // =================================================
+    // 3. CAMPOS OBRIGATÓRIOS
+    // =================================================
 
     if (
       !nome ||
+      !email ||
       !telefone ||
       !password ||
       !confirmarPassword
     ) {
-      return erro("Preenche todos os campos.", 400);
+      return erro(
+        "Preenche todos os campos para criar a tua conta.",
+        400
+      );
     }
+
+    // =================================================
+    // 4. VALIDAR NOME
+    // =================================================
 
     if (nome.length < 2 || nome.length > 100) {
       return erro(
@@ -130,14 +134,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!/^\+[1-9]\d{7,14}$/.test(telefone)) {
+    // =================================================
+    // 5. VALIDAR EMAIL
+    // =================================================
+
+    if (
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
       return erro(
-        "Introduz um número válido com indicativo internacional. Exemplo: +258841234567.",
+        "Introduz um endereço de email válido.",
         400
       );
     }
 
-    // A palavra-passe deve ter pelo menos 9 caracteres.
+    // =================================================
+    // 6. VALIDAR TELEFONE
+    // =================================================
+
+    if (!/^\+[1-9]\d{7,14}$/.test(telefone)) {
+      return erro(
+        "Introduz um telefone válido com indicativo internacional. Exemplo: +258841234567.",
+        400
+      );
+    }
+
+    // =================================================
+    // 7. VALIDAR PALAVRA-PASSE
+    // =================================================
+
     if (password.length < 9) {
       return erro(
         "A palavra-passe deve conter pelo menos 9 caracteres.",
@@ -159,146 +184,78 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // =====================================================
-    // 4. LOCALIZAR A CONTA GOOGLE
-    // =====================================================
+    // =================================================
+    // 8. VERIFICAR EMAIL E TELEFONE EXISTENTES
+    // =================================================
 
-    const contaGoogle = await prisma.user.findUnique({
+    const utilizadorExistente = await prisma.user.findFirst({
       where: {
-        googleId: googleData.googleId,
+        OR: [
+          { email },
+          { phone: telefone },
+        ],
       },
       select: {
-        id: true,
         email: true,
-        googleId: true,
         phone: true,
-        password: true,
-        role: true,
-        active: true,
       },
     });
 
-    if (contaGoogle) {
-      if (
-        contaGoogle.role !== "CLIENTE" ||
-        !contaGoogle.active
-      ) {
+    if (utilizadorExistente) {
+      if (utilizadorExistente.email === email) {
         return erro(
-          "Esta conta não está disponível.",
-          403
+          "Este email já está associado a uma conta.",
+          409
         );
       }
 
-      // Uma conta que já possui palavra-passe não pode
-      // redefini-la através do processo de criação.
-      if (contaGoogle.password) {
+      if (utilizadorExistente.phone === telefone) {
         return erro(
-          "Esta conta já possui uma palavra-passe. Entra normalmente.",
+          "Este número de telemóvel já está associado a uma conta.",
           409
         );
       }
     }
 
-    // =====================================================
-    // 5. VERIFICAR SE O TELEFONE JÁ ESTÁ ASSOCIADO
-    // =====================================================
-
-    const telefoneExistente = await prisma.user.findUnique({
-      where: {
-        phone: telefone,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (
-      telefoneExistente &&
-      telefoneExistente.id !== contaGoogle?.id
-    ) {
-      return erro(
-        "Este número de telemóvel já está associado a outra conta.",
-        409
-      );
-    }
-
-    // =====================================================
-    // 6. VERIFICAR SE O EMAIL GOOGLE JÁ ESTÁ ASSOCIADO
-    // =====================================================
-
-    const emailExistente = await prisma.user.findUnique({
-      where: {
-        email: googleData.email,
-      },
-      select: {
-        id: true,
-      },
-    });
-
-    if (
-      emailExistente &&
-      emailExistente.id !== contaGoogle?.id
-    ) {
-      return erro(
-        "Este email já está associado a outra conta.",
-        409
-      );
-    }
-
-    // =====================================================
-    // 7. GERAR HASH DA PALAVRA-PASSE
-    // =====================================================
+    // =================================================
+    // 9. GERAR HASH DA PALAVRA-PASSE
+    // =================================================
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // =====================================================
-    // 8. CRIAR OU COMPLETAR A CONTA
-    // =====================================================
+    // =================================================
+    // 10. CRIAR CONTA E CARRINHO
+    // =================================================
 
-    const cliente = contaGoogle
-      ? await prisma.user.update({
-          where: {
-            id: contaGoogle.id,
-          },
-          data: {
-            name: nome,
-            email: googleData.email,
-            emailVerifiedAt: new Date(),
-            phone: telefone,
-            password: passwordHash,
-          },
-          select: {
-            id: true,
-            name: true,
-            phone: true,
-            email: true,
-            role: true,
-          },
-        })
-      : await prisma.user.create({
-          data: {
-            name: nome,
-            email: googleData.email,
-            emailVerifiedAt: new Date(),
-            googleId: googleData.googleId,
-            phone: telefone,
-            password: passwordHash,
-            phoneVerifiedAt: null,
-            role: "CLIENTE",
-            active: true,
-          },
-          select: {
-            id: true,
-            name: true,
-            phone: true,
-            email: true,
-            role: true,
-          },
-        });
+    const cliente = await prisma.user.create({
+      data: {
+        name: nome,
+        email,
+        phone: telefone,
+        password: passwordHash,
 
-    // =====================================================
-    // 9. CRIAR SESSÃO APÓS O REGISTO CONCLUÍDO
-    // =====================================================
+        role: "CLIENTE",
+        active: true,
+
+        emailVerifiedAt: null,
+        phoneVerifiedAt: null,
+
+        cart: {
+          create: {},
+        },
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+      },
+    });
+
+    // =================================================
+    // 11. CRIAR SESSÃO DO CLIENTE
+    // =================================================
 
     const sessionToken = createClientSessionToken({
       id: cliente.id,
@@ -314,12 +271,11 @@ export async function POST(request: NextRequest) {
         cliente: {
           id: cliente.id,
           nome: cliente.name,
+          email: cliente.email,
           telefone: cliente.phone,
         },
       },
-      {
-        status: contaGoogle ? 200 : 201,
-      }
+      { status: 201 }
     );
 
     response.cookies.set(
@@ -334,35 +290,68 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    // =====================================================
-    // 10. LIMPAR AUTORIZAÇÕES TEMPORÁRIAS
-    // =====================================================
+    // =================================================
+    // 12. LIMPAR SESSÃO ANTERIOR DO GESTOR
+    // =================================================
 
-    response.cookies.delete(GOOGLE_REGISTRATION_COOKIE);
-    response.cookies.delete("msw_google_oauth_state");
-    response.cookies.delete("msw_google_oauth_redirect");
-    response.cookies.delete("msw_admin_session");
+    response.cookies.set(
+      ADMIN_SESSION_COOKIE,
+      "",
+      {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/",
+        maxAge: 0,
+      }
+    );
 
     return response;
 
   } catch (error) {
+    // =================================================
+    // 13. TRATAR DUPLICAÇÕES NA BASE DE DADOS
+    // =================================================
+
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2002"
     ) {
+      const campo = Array.isArray(error.meta?.target)
+        ? error.meta.target.map(String)
+        : [];
+
+      if (campo.includes("email")) {
+        return erro(
+          "Este email já está associado a uma conta.",
+          409
+        );
+      }
+
+      if (campo.includes("phone")) {
+        return erro(
+          "Este número de telemóvel já está associado a uma conta.",
+          409
+        );
+      }
+
       return erro(
         "O email ou número de telemóvel já está associado a outra conta.",
         409
       );
     }
 
+    // =================================================
+    // 14. ERRO INESPERADO
+    // =================================================
+
     console.error(
-      "Erro na conclusão do registo Google:",
+      "Erro no registo do cliente:",
       error
     );
 
     return erro(
-      "Não foi possível concluir o registo. Tenta novamente.",
+      "Não foi possível criar a conta. Tenta novamente.",
       500
     );
   }

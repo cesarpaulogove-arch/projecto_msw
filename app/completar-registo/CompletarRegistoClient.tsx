@@ -1,7 +1,7 @@
 
 "use client";
 
-import { FormEvent, useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 
@@ -19,11 +19,18 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
+interface RespostaRegisto {
+  success?: boolean;
+  error?: string;
+  message?: string;
+}
+
 export default function CompletarRegistoClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   const [nome, setNome] = useState("");
+  const [email, setEmail] = useState("");
   const [telefone, setTelefone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmarPassword, setConfirmarPassword] = useState("");
@@ -76,17 +83,28 @@ export default function CompletarRegistoClient() {
     if (loading) return;
 
     const nomeLimpo = nome.trim();
+    const emailLimpo = email.trim().toLowerCase();
     const telefoneLimpo = telefone.replace(/[\s()-]/g, "");
 
-    if (nomeLimpo.length < 2) {
-      setErro("Introduz o teu nome completo.");
+    // VALIDAR NOME
+
+    if (nomeLimpo.length < 2 || nomeLimpo.length > 100) {
+      setErro("O nome deve ter entre 2 e 100 caracteres.");
       return;
     }
 
-    if (nomeLimpo.length > 100) {
-      setErro("O nome não pode ultrapassar 100 caracteres.");
+    // VALIDAR EMAIL
+
+    if (
+      !emailLimpo ||
+      emailLimpo.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)
+    ) {
+      setErro("Introduz um endereço de email válido.");
       return;
     }
+
+    // VALIDAR TELEFONE
 
     if (!/^\+[1-9]\d{7,14}$/.test(telefoneLimpo)) {
       setErro(
@@ -95,17 +113,17 @@ export default function CompletarRegistoClient() {
       return;
     }
 
-    if (password.length < 9) {
+    // VALIDAR PALAVRA-PASSE
+
+    if (password.length < 9 || password.length > 128) {
       setErro(
-        "A palavra-passe deve ter pelo menos 9 caracteres."
+        "A palavra-passe deve conter entre 9 e 128 caracteres."
       );
       return;
     }
 
-    if (password.length > 128) {
-      setErro(
-        "A palavra-passe não pode ultrapassar 128 caracteres."
-      );
+    if (!confirmarPassword || confirmarPassword.length > 128) {
+      setErro("Confirma a tua palavra-passe.");
       return;
     }
 
@@ -123,31 +141,52 @@ export default function CompletarRegistoClient() {
           "Content-Type": "application/json",
         },
         credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({
           nome: nomeLimpo,
+          email: emailLimpo,
           telefone: telefoneLimpo,
           password,
           confirmarPassword,
         }),
       });
 
-      const data = await response.json();
+      // LER RESPOSTA COM SEGURANÇA
+
+      const contentType = response.headers.get("content-type") || "";
+
+      let data: RespostaRegisto = {};
+
+      if (contentType.includes("application/json")) {
+        data = await response.json();
+      } else {
+        const texto = await response.text();
+
+        console.error("Resposta não JSON do registo:", {
+          status: response.status,
+          resposta: texto.slice(0, 500),
+        });
+
+        throw new Error(
+          response.status === 404
+            ? "A rota de registo não foi encontrada. Verifica o endpoint."
+            : "O servidor devolveu uma resposta inválida."
+        );
+      }
 
       if (!response.ok || !data.success) {
         setErro(
-          response.status === 401
-            ? "A autorização do Google expirou. Volta ao login e inicia novamente o processo de criação de conta."
-            : data.error ||
-                data.message ||
-                "Não foi possível concluir o registo. Tenta novamente."
+          data.error ||
+          data.message ||
+          "Não foi possível concluir o registo. Tenta novamente."
         );
 
         return;
       }
 
-      window.dispatchEvent(
-        new Event("msw-auth-changed")
-      );
+      // ACTUALIZAR ESTADO DE AUTENTICAÇÃO
+
+      window.dispatchEvent(new Event("msw-auth-changed"));
 
       const destino = obterDestinoAposRegisto();
 
@@ -155,15 +194,13 @@ export default function CompletarRegistoClient() {
       router.refresh();
 
     } catch (error) {
-      console.error(
-        "Erro ao concluir registo:",
-        error
-      );
+      console.error("Erro ao concluir registo:", error);
 
       setErro(
-        "Erro de ligação. Verifica a tua internet e tenta novamente."
+        error instanceof Error
+          ? error.message
+          : "Erro de ligação. Verifica a tua internet e tenta novamente."
       );
-
     } finally {
       setLoading(false);
     }
@@ -173,6 +210,7 @@ export default function CompletarRegistoClient() {
     <main className="min-h-screen bg-slate-100 lg:grid lg:grid-cols-2">
 
       {/* LADO ESQUERDO — MSW BUSINESS */}
+
       <section className="relative flex min-h-[500px] flex-col justify-between overflow-hidden bg-[#071B35] px-7 py-10 text-white sm:px-12 lg:min-h-screen lg:px-16 lg:py-14">
 
         <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full border border-blue-400/10" />
@@ -182,6 +220,7 @@ export default function CompletarRegistoClient() {
         <div className="relative z-10">
 
           {/* IDENTIDADE */}
+
           <div className="flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600">
               <BriefcaseBusiness size={25} />
@@ -199,6 +238,7 @@ export default function CompletarRegistoClient() {
           </div>
 
           {/* APRESENTAÇÃO */}
+
           <div className="mt-12 max-w-xl lg:mt-20">
             <span className="inline-flex items-center gap-2 rounded-full border border-blue-400/20 bg-blue-400/10 px-4 py-2 text-xs font-semibold text-blue-300">
               <span className="h-2 w-2 rounded-full bg-blue-400" />
@@ -220,6 +260,7 @@ export default function CompletarRegistoClient() {
           </div>
 
           {/* ÁREAS DE ACTUAÇÃO */}
+
           <div className="mt-10">
             <h3 className="mb-5 text-sm font-bold uppercase tracking-widest text-blue-300">
               As nossas áreas de actuação
@@ -291,6 +332,7 @@ export default function CompletarRegistoClient() {
         </div>
 
         {/* RODAPÉ */}
+
         <div className="relative z-10 mt-12 flex items-center justify-between border-t border-white/10 pt-6">
           <p className="text-xs text-slate-500">
             © 2026 MSW BUSINESS. Todos os direitos reservados.
@@ -303,6 +345,7 @@ export default function CompletarRegistoClient() {
       </section>
 
       {/* LADO DIREITO — FORMULÁRIO */}
+
       <section className="flex min-h-screen items-center justify-center bg-white px-5 py-12 sm:px-10 lg:px-12">
         <div className="w-full max-w-md">
 
@@ -328,6 +371,7 @@ export default function CompletarRegistoClient() {
           <form onSubmit={handleSubmit} className="space-y-5">
 
             {/* NOME */}
+
             <div>
               <label
                 htmlFor="nome"
@@ -350,7 +394,31 @@ export default function CompletarRegistoClient() {
               />
             </div>
 
+            {/* EMAIL */}
+
+            <div>
+              <label
+                htmlFor="email"
+                className="mb-2 block text-sm font-semibold text-slate-700"
+              >
+                Endereço de email
+              </label>
+
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                maxLength={254}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="exemplo@email.com"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+              />
+            </div>
+
             {/* TELEFONE */}
+
             <div>
               <label
                 htmlFor="telefone"
@@ -376,6 +444,7 @@ export default function CompletarRegistoClient() {
             </div>
 
             {/* PALAVRA-PASSE */}
+
             <div>
               <label
                 htmlFor="password"
@@ -418,6 +487,7 @@ export default function CompletarRegistoClient() {
             </div>
 
             {/* CONFIRMAR PALAVRA-PASSE */}
+
             <div>
               <label
                 htmlFor="confirmarPassword"
@@ -464,6 +534,7 @@ export default function CompletarRegistoClient() {
             </div>
 
             {/* ERRO */}
+
             {erro && (
               <div
                 role="alert"
@@ -474,6 +545,7 @@ export default function CompletarRegistoClient() {
             )}
 
             {/* SUBMETER */}
+
             <button
               type="submit"
               disabled={loading}
@@ -493,7 +565,8 @@ export default function CompletarRegistoClient() {
             </button>
           </form>
 
-          {/* INFORMAÇÃO DE SEGURANÇA */}
+          {/* INFORMAÇÃO */}
+
           <div className="mt-6 flex items-start gap-3 rounded-xl bg-slate-50 p-4">
             <CheckCircle2
               className="mt-0.5 shrink-0 text-green-600"
@@ -501,9 +574,8 @@ export default function CompletarRegistoClient() {
             />
 
             <p className="text-xs leading-5 text-slate-500">
-              O teu email foi autenticado pelo Google.
-              Os teus dados serão utilizados para criar
-              a tua conta MSW BUSINESS.
+              Os dados fornecidos serão utilizados para criar
+              a tua conta MSW BUSINESS e gerir as tuas encomendas.
             </p>
           </div>
 

@@ -14,16 +14,14 @@ const OAUTH_DURATION = 10 * 60;
 // ==========================================
 
 function validarRedirect(valor: string | null): string {
-  if (!valor) return "/";
+  if (!valor || !valor.startsWith("/") || valor.startsWith("//")) {
+    return "/";
+  }
 
   try {
-    const destino = new URL(valor, "http://localhost");
+    const destino = new URL(valor, "https://msw-business.invalid");
 
-    if (
-      destino.origin !== "http://localhost" ||
-      !destino.pathname.startsWith("/") ||
-      destino.pathname.startsWith("//")
-    ) {
+    if (destino.origin !== "https://msw-business.invalid") {
       return "/";
     }
 
