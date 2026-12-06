@@ -10,11 +10,12 @@ export const CLIENT_SESSION_DURATION = 8 * 60 * 60;
 
 export interface ClientSession {
   userId: string;
-  phone: string;
-  email: string;
+  phone: string | null;
+  email: string | null;
   role: "CLIENTE";
   exp: number;
 }
+
 function getSecret(): string {
   const secret = process.env.AUTH_SECRET;
 
@@ -44,12 +45,11 @@ function safeCompare(a: string, b: string): boolean {
 
 /**
  * Cria o token de sessão do cliente.
- * Mantém o mesmo formato utilizado no endpoint de login.
  */
 export function createClientSessionToken(user: {
   id: string;
-  phone: string;
-  email: string;
+  phone: string | null;
+  email: string | null;
 }): string {
   const payload: ClientSession = {
     userId: user.id,
@@ -70,7 +70,6 @@ export function createClientSessionToken(user: {
 
 /**
  * Lê e valida a sessão do cliente.
- * Devolve null quando não existe uma sessão válida.
  */
 export async function getClientSession(): Promise<ClientSession | null> {
   try {

@@ -38,16 +38,17 @@ async function PerfilConteudo() {
   }
 
   return (
-    <PerfilCliente
-      cliente={{
-        ...cliente,
-        createdAt: cliente.createdAt.toISOString(),
-        phoneVerifiedAt:
-          cliente.phoneVerifiedAt?.toISOString() ?? null,
-        emailVerifiedAt:
-          cliente.emailVerifiedAt?.toISOString() ?? null,
-      }}
-    />
+<PerfilCliente
+  cliente={{
+    ...cliente,
+    email: cliente.email ?? "",
+    createdAt: cliente.createdAt.toISOString(),
+    phoneVerifiedAt:
+      cliente.phoneVerifiedAt?.toISOString() ?? null,
+    emailVerifiedAt:
+      cliente.emailVerifiedAt?.toISOString() ?? null,
+  }}
+/>
   );
 }
 
