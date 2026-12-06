@@ -1,27 +1,81 @@
-
 import { NextRequest, NextResponse, connection } from "next/server";
+
 import { prisma } from "@/lib/prisma";
 import { getClientSession } from "@/lib/client-session";
 
 const headersNoCache = {
-  "Cache-Control": "no-store, max-age=0",
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  Pragma: "no-cache",
 };
 
+function resposta(dados: Record<string, unknown>, status = 200) {
+  return NextResponse.json(dados, {
+    status,
+    headers: headersNoCache,
+  });
+}
+
+function normalizarTelefone(telefone: string): string {
+  let numero = telefone.replace(/\D/g, "");
+
+  if (numero.startsWith("258")) numero = numero.slice(3);
+  if (numero.startsWith("0")) numero = numero.slice(1);
+
+  return numero;
+}
+
+function formatosTelefone(telefone: string): string[] {
+  const numero = normalizarTelefone(telefone);
+
+  return [numero, `0${numero}`, `258${numero}`, `+258${numero}`];
+}
+
+async function obterDadosUltimaCotacao(userId: string) {
+  return prisma.quotation.findFirst({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      customerType: true,
+      company: true,
+      nuit: true,
+      address: true,
+    },
+  });
+}
+
 export async function GET(request: NextRequest) {
-  // IMPORTANTE:
-  // Deve ficar fora do try/catch para o Next.js
-  // controlar correctamente a interrupção do prerender.
   await connection();
 
   try {
-    // 1. Verificar se existe uma sessão autenticada
+    const telefoneRecebido =
+      request.nextUrl.searchParams.get("phone")?.trim() ?? "";
+    const telefoneNormalizado = normalizarTelefone(telefoneRecebido);
+
+    if (
+      telefoneRecebido &&
+      (telefoneRecebido.length > 40 || !/^[89]\d{8}$/.test(telefoneNormalizado))
+    ) {
+      return resposta(
+        {
+          authenticated: false,
+          found: false,
+          requiresVerification: false,
+          requiresPassword: false,
+          requiresSupportValidation: false,
+          requiresLogin: false,
+          customer: null,
+          error: "Introduza um contacto válido.",
+        },
+        400
+      );
+    }
+
+    // 1. Se existir sessão, confirmar que o telefone pertence à conta autenticada.
     const sessao = await getClientSession();
 
     if (sessao) {
-      const cliente = await prisma.user.findUnique({
-        where: {
-          id: sessao.userId,
-        },
+      const clienteSessao = await prisma.user.findUnique({
+        where: { id: sessao.userId },
         select: {
           id: true,
           name: true,
@@ -33,142 +87,160 @@ export async function GET(request: NextRequest) {
       });
 
       if (
-        !cliente ||
-        !cliente.active ||
-        cliente.role !== "CLIENTE"
+        !clienteSessao ||
+        !clienteSessao.active ||
+        clienteSessao.role !== "CLIENTE"
       ) {
-        return NextResponse.json(
+        return resposta(
           {
-            error: "Sessão de cliente inválida. Faça login novamente.",
+            authenticated: false,
+            found: false,
+            requiresVerification: false,
+            requiresPassword: false,
+            requiresSupportValidation: false,
+            requiresLogin: false,
+            customer: null,
+            error: "Sessão inválida. Inicie sessão novamente.",
           },
-          {
-            status: 401,
-            headers: headersNoCache,
-          }
+          401
         );
       }
 
-      // 2. Procurar a última cotação do cliente
-      const ultimaCotacao = cliente.phone
-        ? await prisma.quotation.findFirst({
-            where: {
-              phone: cliente.phone,
-            },
-            orderBy: {
-              createdAt: "desc",
-            },
-            select: {
-              customerType: true,
-              company: true,
-              nuit: true,
-              address: true,
-            },
-          })
-        : null;
-
-      // 3. Devolver os dados da conta e da última cotação
-      return NextResponse.json(
-        {
+      if (
+        telefoneNormalizado &&
+        normalizarTelefone(clienteSessao.phone) !== telefoneNormalizado
+      ) {
+        return resposta({
           authenticated: true,
-          found: true,
-          customer: {
-            customerName: cliente.name,
-            phone: cliente.phone ?? "",
-            email: cliente.email ?? "",
-            customerType:
-              ultimaCotacao?.customerType ??
-              (ultimaCotacao?.company
-                ? "COMPANY"
-                : "INDIVIDUAL"),
-            company: ultimaCotacao?.company ?? "",
-            nuit: ultimaCotacao?.nuit ?? "",
-            address: ultimaCotacao?.address ?? "",
-          },
+          found: false,
+          requiresVerification: false,
+          requiresPassword: false,
+          requiresSupportValidation: false,
+          requiresLogin: false,
+          customer: null,
+          message: "O contacto introduzido não corresponde à sua conta.",
+        });
+      }
+
+      const ultimaCotacao = await obterDadosUltimaCotacao(clienteSessao.id);
+
+      return resposta({
+        authenticated: true,
+        found: true,
+        requiresVerification: false,
+        requiresPassword: false,
+        requiresSupportValidation: false,
+        requiresLogin: false,
+        customer: {
+          customerName: clienteSessao.name,
+          customerType:
+            ultimaCotacao?.customerType === "COMPANY" ? "COMPANY" : "INDIVIDUAL",
+          company: ultimaCotacao?.company ?? "",
+          nuit: ultimaCotacao?.nuit ?? "",
+          phone: clienteSessao.phone,
+          email: clienteSessao.email ?? "",
+          address: ultimaCotacao?.address ?? "",
         },
-        {
-          headers: headersNoCache,
-        }
-      );
+        message: "Sessão reconhecida. Os dados do cliente foram carregados.",
+      });
     }
 
-    // 4. Sem sessão: procurar contacto pelo telefone
-    const phone = request.nextUrl.searchParams
-      .get("phone")
-      ?.trim();
-
-    if (!phone || phone.length < 7 || phone.length > 40) {
-      return NextResponse.json(
-        {
-          error: "Número de telefone inválido.",
-        },
-        {
-          status: 400,
-          headers: headersNoCache,
-        }
-      );
+    // 2. Sem telefone, apenas informar que deve ser introduzido.
+    if (!telefoneNormalizado) {
+      return resposta({
+        authenticated: false,
+        found: false,
+        requiresVerification: false,
+        requiresPassword: false,
+        requiresSupportValidation: false,
+        requiresLogin: false,
+        customer: null,
+        message: "Introduza o seu contacto para continuar.",
+      });
     }
 
-    // 5. Procurar a última cotação associada ao telefone
-    const cotacao = await prisma.quotation.findFirst({
+    // 3. Procurar cliente pelo telefone.
+    const cliente = await prisma.user.findFirst({
       where: {
-        phone,
-      },
-      orderBy: {
-        createdAt: "desc",
+        phone: { in: formatosTelefone(telefoneNormalizado) },
       },
       select: {
-        customerType: true,
-        customerName: true,
-        company: true,
-        nuit: true,
+        id: true,
+        name: true,
         phone: true,
         email: true,
-        address: true,
+        role: true,
+        active: true,
       },
     });
 
-    if (!cotacao) {
-      return NextResponse.json(
+    if (cliente && (cliente.role !== "CLIENTE" || !cliente.active)) {
+      return resposta(
         {
           authenticated: false,
           found: false,
+          requiresVerification: false,
+          requiresPassword: false,
+          requiresSupportValidation: false,
+          requiresLogin: false,
           customer: null,
+          error: "Não foi possível utilizar este contacto. Contacte a nossa equipa.",
         },
-        {
-          headers: headersNoCache,
-        }
+        409
       );
     }
 
-    // 6. Devolver os dados encontrados
-    return NextResponse.json(
-      {
+    // 4. Cliente existente: devolver os dados para preencher o formulário.
+    if (cliente) {
+      const ultimaCotacao = await obterDadosUltimaCotacao(cliente.id);
+
+      return resposta({
         authenticated: false,
         found: true,
+        requiresVerification: false,
+        requiresPassword: false,
+        requiresSupportValidation: false,
+        requiresLogin: false,
         customer: {
-          ...cotacao,
+          customerName: cliente.name,
           customerType:
-            cotacao.customerType ??
-            (cotacao.company
-              ? "COMPANY"
-              : "INDIVIDUAL"),
+            ultimaCotacao?.customerType === "COMPANY" ? "COMPANY" : "INDIVIDUAL",
+          company: ultimaCotacao?.company ?? "",
+          nuit: ultimaCotacao?.nuit ?? "",
+          phone: cliente.phone,
+          email: cliente.email ?? "",
+          address: ultimaCotacao?.address ?? "",
         },
-      },
-      {
-        headers: headersNoCache,
-      }
-    );
+        message: "Contacto reconhecido. Os dados disponíveis do cliente foram carregados.",
+      });
+    }
+
+    // 5. Novo contacto.
+    return resposta({
+      authenticated: false,
+      found: false,
+      requiresVerification: false,
+      requiresPassword: true,
+      requiresSupportValidation: false,
+      requiresLogin: false,
+      customer: null,
+      message: "Novo contacto. Preencha os seus dados e defina uma palavra-passe para criar a sua conta.",
+    });
   } catch (error) {
     console.error("Erro ao verificar contacto:", error);
 
-    return NextResponse.json(
+    return resposta(
       {
+        authenticated: false,
+        found: false,
+        requiresVerification: false,
+        requiresPassword: false,
+        requiresSupportValidation: false,
+        requiresLogin: false,
+        customer: null,
         error: "Não foi possível verificar o contacto.",
       },
-      {
-        status: 500,
-        headers: headersNoCache,
-      }
+      500
     );
   }
 }

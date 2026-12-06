@@ -8,6 +8,7 @@ export interface ItemPDFCotacao {
   unitPrice: string | number;
   originalUnitPrice?: string | number | null;
   total: string | number;
+  imageUrl?: string | null;
 }
 
 export interface DadosPDFCotacao {
@@ -43,13 +44,10 @@ const COR = {
   bordo: [92, 12, 35] as [number, number, number],
   cinzaMedio: [125, 125, 125] as [number, number, number],
   branco: [255, 255, 255] as [number, number, number],
-
-  azul: [92, 12, 35] as [number, number, number],
-  ciano: [125, 125, 125] as [number, number, number],
   cinza: [100, 100, 100] as [number, number, number],
   claro: [245, 245, 245] as [number, number, number],
   escuro: [45, 45, 45] as [number, number, number],
-  desconto: [16, 130, 75] as [number, number, number],
+  vermelho: [200, 0, 0] as [number, number, number],
 };
 
 const MARGEM = 15;
@@ -127,7 +125,7 @@ function blobParaBase64(blob: Blob): Promise<string> {
 }
 
 // =====================================================
-// CARREGAR LOGÓTIPO ORIGINAL
+// CARREGAR LOGÓTIPO
 // =====================================================
 
 async function carregarLogo(): Promise<string | null> {
@@ -137,15 +135,13 @@ async function carregarLogo(): Promise<string | null> {
     });
 
     if (!resposta.ok) {
-      throw new Error(
-        `Não foi possível carregar o logótipo: ${resposta.status}`
-      );
+      throw new Error(`Erro ao carregar logótipo: ${resposta.status}`);
     }
 
     const blob = await resposta.blob();
 
     if (!blob.type.startsWith("image/")) {
-      throw new Error("O ficheiro do logótipo não é uma imagem válida.");
+      throw new Error("O logótipo não é uma imagem válida.");
     }
 
     return await blobParaBase64(blob);
@@ -156,7 +152,7 @@ async function carregarLogo(): Promise<string | null> {
 }
 
 // =====================================================
-// CARREGAR CARIMBO ORIGINAL
+// CARREGAR CARIMBO
 // =====================================================
 
 async function carregarCarimbo(): Promise<string | null> {
@@ -166,22 +162,139 @@ async function carregarCarimbo(): Promise<string | null> {
     });
 
     if (!resposta.ok) {
-      throw new Error(
-        `Erro ao carregar carimbo: ${resposta.status}`
-      );
+      throw new Error(`Erro ao carregar carimbo: ${resposta.status}`);
     }
 
     const blob = await resposta.blob();
 
-    if (!blob.type.includes("jpeg") && !blob.type.includes("jpg")) {
-      throw new Error(
-        `Formato inesperado do carimbo: ${blob.type}`
-      );
+    if (!blob.type.startsWith("image/")) {
+      throw new Error("O carimbo não é uma imagem válida.");
     }
 
     return await blobParaBase64(blob);
   } catch (error) {
     console.error("Erro ao carregar carimbo:", error);
+    return null;
+  }
+}
+
+// =====================================================
+// CARREGAR IMAGENS DA PASTA PUBLIC
+// =====================================================
+
+async function carregarImagemPublica(
+  caminho: string
+): Promise<string | null> {
+  try {
+    const resposta = await fetch(caminho, {
+      cache: "no-cache",
+    });
+
+    if (!resposta.ok) {
+      throw new Error(`Erro HTTP ${resposta.status}`);
+    }
+
+    const blob = await resposta.blob();
+
+    if (!blob.size || !blob.type.startsWith("image/")) {
+      throw new Error("O ficheiro não é uma imagem válida.");
+    }
+
+    return await blobParaBase64(blob);
+  } catch (error) {
+    console.error(`Erro ao carregar imagem ${caminho}:`, error);
+    return null;
+  }
+}
+
+// =====================================================
+// CONVERTER IMAGEM PARA PNG COMPATÍVEL COM jsPDF
+// =====================================================
+
+async function converterImagemParaPNG(blob: Blob): Promise<string> {
+  if (!blob.size) {
+    throw new Error("A imagem recebida está vazia.");
+  }
+
+  if (!blob.type.startsWith("image/")) {
+    throw new Error(
+      `Formato inválido. Tipo recebido: ${blob.type || "desconhecido"}`
+    );
+  }
+
+  let bitmap: ImageBitmap | null = null;
+
+  try {
+    bitmap = await createImageBitmap(blob);
+
+    const canvas = document.createElement("canvas");
+
+    const limite = 1200;
+
+    const escala = Math.min(
+      1,
+      limite / Math.max(bitmap.width, bitmap.height)
+    );
+
+    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+
+    const contexto = canvas.getContext("2d");
+
+    if (!contexto) {
+      throw new Error("Não foi possível criar o contexto da imagem.");
+    }
+
+    contexto.drawImage(
+      bitmap,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap?.close();
+  }
+}
+
+// =====================================================
+// CARREGAR IMAGEM DO VERCEL BLOB
+// =====================================================
+
+async function carregarImagemProduto(
+  url?: string | null
+): Promise<string | null> {
+  if (!url?.trim()) {
+    return null;
+  }
+
+  try {
+    const resposta = await fetch(url, {
+      method: "GET",
+      mode: "cors",
+      credentials: "omit",
+      cache: "no-store",
+    });
+
+    if (!resposta.ok) {
+      throw new Error(`Erro HTTP ${resposta.status}`);
+    }
+
+    const blob = await resposta.blob();
+
+    if (!blob.size) {
+      throw new Error("O Vercel Blob devolveu uma imagem vazia.");
+    }
+
+    return await converterImagemParaPNG(blob);
+  } catch (error) {
+    console.error("ERRO AO CARREGAR IMAGEM DO PRODUTO:", {
+      url,
+      erro: error,
+    });
+
     return null;
   }
 }
@@ -193,14 +306,8 @@ async function carregarCarimbo(): Promise<string | null> {
 export async function gerarPDFCotacao(
   dados: DadosPDFCotacao
 ): Promise<void> {
-  if (
-    !dados ||
-    !dados.quoteNumber ||
-    !dados.items?.length
-  ) {
-    throw new Error(
-      "Os dados da cotação estão incompletos."
-    );
+  if (!dados || !dados.quoteNumber || !dados.items?.length) {
+    throw new Error("Os dados da cotação estão incompletos.");
   }
 
   const pdf = new jsPDF({
@@ -220,25 +327,30 @@ export async function gerarPDFCotacao(
   // 1. CARREGAR RECURSOS
   // =====================================================
 
-  const [logoBase64, imagemCarimbo] = await Promise.all([
+  const [
+    logoBase64,
+    imagemCarimbo,
+    imagemMPesa,
+    imagemEmola,
+    ...imagensProdutos
+  ] = await Promise.all([
     carregarLogo(),
     carregarCarimbo(),
+    carregarImagemPublica("/mpesa.jpg"),
+    carregarImagemPublica("/emola.png"),
+    ...dados.items.map((item) =>
+      carregarImagemProduto(item.imageUrl)
+    ),
   ]);
 
   // =====================================================
-  // 2. CALCULAR PREÇOS E DESCONTOS POR PRODUTO
+  // 2. CALCULAR PREÇOS E DESCONTOS
   // =====================================================
 
   const produtosCalculados = dados.items.map((item) => {
-    const quantidade = Math.max(
-      0,
-      numeroSeguro(item.quantity)
-    );
+    const quantidade = Math.max(0, numeroSeguro(item.quantity));
 
-    const precoFinal = Math.max(
-      0,
-      numeroSeguro(item.unitPrice)
-    );
+    const precoFinal = Math.max(0, numeroSeguro(item.unitPrice));
 
     const precoOriginalInformado =
       item.originalUnitPrice !== null &&
@@ -265,9 +377,7 @@ export async function gerarPDFCotacao(
     );
 
     const precoUnitarioEfetivo =
-      quantidade > 0
-        ? totalFinal / quantidade
-        : precoFinal;
+      quantidade > 0 ? totalFinal / quantidade : precoFinal;
 
     return {
       ...item,
@@ -309,49 +419,25 @@ export async function gerarPDFCotacao(
   const descontoTotal =
     descontoGuardado > 0
       ? descontoGuardado
-      : Math.max(
-          0,
-          subtotalOriginal - subtotalFinalCalculado
-        );
+      : Math.max(0, subtotalOriginal - subtotalFinalCalculado);
 
-  const totalPagar = Math.max(
-    0,
-    numeroSeguro(dados.total)
-  );
+  const totalPagar = Math.max(0, numeroSeguro(dados.total));
 
   // =====================================================
-  // 3. CABEÇALHO MSW BUSINESS
+  // 3. CABEÇALHO
   // =====================================================
 
   function adicionarCabecalho() {
-    // Fundo bordô
     pdf.setFillColor(...COR.bordo);
 
-    pdf.rect(
-      0,
-      0,
-      larguraPagina,
-      ALTURA_CABECALHO,
-      "F"
-    );
+    pdf.rect(0, 0, larguraPagina, ALTURA_CABECALHO, "F");
 
-    // Faixa inferior cinza médio
     pdf.setFillColor(...COR.cinzaMedio);
+    pdf.rect(0, 41, larguraPagina, 2, "F");
 
-    pdf.rect(
-      0,
-      41,
-      larguraPagina,
-      2,
-      "F"
-    );
-
-    // Logótipo original com proporção preservada
     if (logoBase64) {
       try {
-        const propriedades = pdf.getImageProperties(
-          logoBase64
-        );
+        const propriedades = pdf.getImageProperties(logoBase64);
 
         const larguraMaxima = 65;
         const alturaMaxima = 32;
@@ -364,55 +450,48 @@ export async function gerarPDFCotacao(
         const larguraLogo = propriedades.width * escala;
         const alturaLogo = propriedades.height * escala;
 
-        const posicaoX = MARGEM;
-
-        const posicaoY =
-          (41 - alturaLogo) / 2;
-
         pdf.addImage(
           logoBase64,
           propriedades.fileType,
-          posicaoX,
-          posicaoY,
+          MARGEM,
+          (41 - alturaLogo) / 2,
           larguraLogo,
           alturaLogo
         );
       } catch (error) {
-        console.error(
-          "Erro ao inserir logótipo:",
-          error
-        );
+        console.error("Erro ao inserir logótipo:", error);
       }
     }
 
-    // Título da cotação
     pdf.setTextColor(...COR.branco);
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(17);
 
-    pdf.text(
-      "COTACAO",
-      larguraPagina - MARGEM,
-      16,
-      { align: "right" }
-    );
+    pdf.text("COTACAO", larguraPagina - MARGEM, 13, {
+      align: "right",
+    });
 
-    // Número da cotação
     pdf.setFont("helvetica", "normal");
-    pdf.setFontSize(9);
+    pdf.setFontSize(8.5);
 
     pdf.text(
       `Nº ${dados.quoteNumber}`,
       larguraPagina - MARGEM,
-      24,
+      20,
       { align: "right" }
     );
 
-    // Data de emissão
     pdf.text(
-      `Emitida: ${dataFormatada(dados.createdAt)}`,
+      `Emissao: ${dataFormatada(dados.createdAt)}`,
       larguraPagina - MARGEM,
-      31,
+      27,
+      { align: "right" }
+    );
+
+    pdf.text(
+      `Validade: ${dataFormatada(dados.validUntil)}`,
+      larguraPagina - MARGEM,
+      34,
       { align: "right" }
     );
 
@@ -503,12 +582,10 @@ export async function gerarPDFCotacao(
   }
 
   // =====================================================
-  // 7. CLIENTE E LOJA
+  // 7. INFORMAÇÕES DO CLIENTE E DA LOJA
   // =====================================================
 
-  tituloSecao(
-    "INFORMACOES DO CLIENTE E ESTABELECIMENTO"
-  );
+  tituloSecao("INFORMACOES DO CLIENTE E ESTABELECIMENTO");
 
   const larguraColuna = (larguraUtil - 10) / 2;
 
@@ -536,8 +613,8 @@ export async function gerarPDFCotacao(
 
   const dadosLoja = [
     "MSW BUSINESS",
-    "Loja de componentes electronicos",
-    "WhatsApp: 864 018 233",
+    "WhatsApp: (+258)844 690 449",
+    "NUIT    :401620664",
     "Localizacao: Alto-Mae, Maputo",
     "Av. Mario Nguabi, cruzamento entre",
     "a Rua da Guine.",
@@ -576,10 +653,7 @@ export async function gerarPDFCotacao(
       pdf.setFontSize(8);
       pdf.setTextColor(...COR.escuro);
 
-      const partes = pdf.splitTextToSize(
-        linha,
-        largura
-      );
+      const partes = pdf.splitTextToSize(linha, largura);
 
       pdf.text(partes, x, posicaoY);
 
@@ -601,54 +675,20 @@ export async function gerarPDFCotacao(
     larguraColuna - 4
   );
 
-  y += Math.max(
-    43,
-    fimCliente - y + 5
-  ) + 7;
+  y += Math.max(43, fimCliente - y + 5) + 7;
 
   // =====================================================
-  // 8. INFORMAÇÃO DA COTAÇÃO
-  // =====================================================
-
-  tituloSecao("INFORMACAO DA COTACAO");
-
-  pdf.setFont("helvetica", "normal");
-  pdf.setFontSize(9);
-  pdf.setTextColor(...COR.escuro);
-
-  pdf.text(
-    `Numero: ${dados.quoteNumber}`,
-    MARGEM,
-    y
-  );
-
-  pdf.text(
-    `Emissao: ${dataFormatada(dados.createdAt)}`,
-    MARGEM + 85,
-    y
-  );
-
-  y += 6;
-
-  pdf.text(
-    `Validade: ${dataFormatada(dados.validUntil)}`,
-    MARGEM,
-    y
-  );
-
-  y += 10;
-
-  // =====================================================
-  // 9. TABELA DE PRODUTOS
+  // 8. TABELA DE PRODUTOS
   // =====================================================
 
   tituloSecao("PRODUTOS E SERVICOS");
 
   const colunas = {
-    produto: MARGEM + 2,
+    imagem: MARGEM + 2,
+    produto: MARGEM + 20,
     quantidade: MARGEM + 91,
-    original: MARGEM + 127,
-    unitario: MARGEM + 158,
+    original: MARGEM + 119,
+    unitario: MARGEM + 151,
     total: larguraPagina - MARGEM - 2,
   };
 
@@ -667,39 +707,24 @@ export async function gerarPDFCotacao(
     pdf.setFontSize(6.5);
     pdf.setTextColor(...COR.branco);
 
-    pdf.text(
-      "PRODUTO",
-      colunas.produto,
-      y + 1
-    );
+    pdf.text("IMG", colunas.imagem, y + 1);
+    pdf.text("PRODUTO", colunas.produto, y + 1);
 
-    pdf.text(
-      "QTD.",
-      colunas.quantidade,
-      y + 1,
-      { align: "center" }
-    );
+    pdf.text("QTD.", colunas.quantidade, y + 1, {
+      align: "center",
+    });
 
-    pdf.text(
-      "PRECO ORIGINAL",
-      colunas.original,
-      y + 1,
-      { align: "right" }
-    );
+    pdf.text("PRECO ORIGINAL", colunas.original, y + 1, {
+      align: "right",
+    });
 
-    pdf.text(
-      "PRECO C/DESC.",
-      colunas.unitario,
-      y + 1,
-      { align: "right" }
-    );
+    pdf.text("PRECO C/DESC.", colunas.unitario, y + 1, {
+      align: "right",
+    });
 
-    pdf.text(
-      "TOTAL",
-      colunas.total,
-      y + 1,
-      { align: "right" }
-    );
+    pdf.text("TOTAL", colunas.total, y + 1, {
+      align: "right",
+    });
 
     y += 10;
   }
@@ -707,17 +732,19 @@ export async function gerarPDFCotacao(
   cabecalhoTabela();
 
   // =====================================================
-  // 10. PRODUTOS E DESCONTOS INDIVIDUAIS
+  // 9. PRODUTOS E DESCONTOS INDIVIDUAIS
   // =====================================================
 
-  produtosCalculados.forEach((item) => {
+  produtosCalculados.forEach((item, indice) => {
     const nomeProduto = pdf.splitTextToSize(
       item.productName || "Produto sem nome",
-      75
+      66
     );
 
+    const imagemProduto = imagensProdutos[indice];
+
     const alturaLinha = Math.max(
-      9,
+      18,
       nomeProduto.length * 4 + 4
     );
 
@@ -734,22 +761,65 @@ export async function gerarPDFCotacao(
       cabecalhoTabela();
     }
 
+    // IMAGEM DO PRODUTO
+
+    if (imagemProduto) {
+      try {
+        const propriedades = pdf.getImageProperties(imagemProduto);
+
+        const larguraMaxima = 14;
+        const alturaMaxima = 14;
+
+        const escala = Math.min(
+          larguraMaxima / propriedades.width,
+          alturaMaxima / propriedades.height
+        );
+
+        const larguraImagem = propriedades.width * escala;
+        const alturaImagem = propriedades.height * escala;
+
+        const xImagem =
+          colunas.imagem + (larguraMaxima - larguraImagem) / 2;
+
+        const yImagem =
+          y + (14 - alturaImagem) / 2;
+
+        pdf.addImage(
+          imagemProduto,
+          "PNG",
+          xImagem,
+          yImagem,
+          larguraImagem,
+          alturaImagem,
+          `produto-${indice}`,
+          "FAST"
+        );
+      } catch (error) {
+        console.error(
+          `Erro ao inserir imagem do produto ${item.productName}:`,
+          error
+        );
+      }
+    }
+
+    // Nome
+
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7);
     pdf.setTextColor(...COR.escuro);
 
-    pdf.text(
-      nomeProduto,
-      colunas.produto,
-      y + 2
-    );
+    pdf.text(nomeProduto, colunas.produto, y + 3);
+
+    // Quantidade
 
     pdf.text(
       String(item.quantidade),
       colunas.quantidade,
-      y + 2,
+      y + 3,
       { align: "center" }
     );
+
+    // Preço original
 
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(6.5);
@@ -758,9 +828,11 @@ export async function gerarPDFCotacao(
     pdf.text(
       moeda(item.precoOriginal, moedaCotacao),
       colunas.original,
-      y + 2,
+      y + 3,
       { align: "right" }
     );
+
+    // Preço com desconto
 
     pdf.setFont(
       "helvetica",
@@ -768,17 +840,17 @@ export async function gerarPDFCotacao(
     );
 
     pdf.setTextColor(
-      ...(item.temDesconto
-        ? COR.desconto
-        : COR.escuro)
+      ...(item.temDesconto ? COR.vermelho : COR.escuro)
     );
 
     pdf.text(
       moeda(item.precoFinal, moedaCotacao),
       colunas.unitario,
-      y + 2,
+      y + 3,
       { align: "right" }
     );
+
+    // Total do produto
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(7);
@@ -787,16 +859,18 @@ export async function gerarPDFCotacao(
     pdf.text(
       moeda(item.totalFinal, moedaCotacao),
       colunas.total,
-      y + 2,
+      y + 3,
       { align: "right" }
     );
 
     y += alturaLinha;
 
+    // Desconto individual
+
     if (item.temDesconto) {
-      pdf.setFont("helvetica", "italic");
+      pdf.setFont("helvetica", "bold");
       pdf.setFontSize(7);
-      pdf.setTextColor(...COR.desconto);
+      pdf.setTextColor(...COR.vermelho);
 
       pdf.text(
         `Desconto aplicado: - ${moeda(item.desconto, moedaCotacao)}`,
@@ -820,11 +894,10 @@ export async function gerarPDFCotacao(
   });
 
   // =====================================================
-  // 11. RESUMO FINANCEIRO
+  // 10. RESUMO FINANCEIRO
   // =====================================================
 
-  const alturaResumo =
-    descontoTotal > 0 ? 34 : 24;
+  const alturaResumo = descontoTotal > 0 ? 34 : 24;
 
   verificarEspaco(alturaResumo + 12);
 
@@ -853,11 +926,7 @@ export async function gerarPDFCotacao(
   pdf.setFontSize(8);
   pdf.setTextColor(...COR.cinza);
 
-  pdf.text(
-    "Subtotal original",
-    xResumo + 5,
-    resumoY
-  );
+  pdf.text("Subtotal original", xResumo + 5, resumoY);
 
   pdf.text(
     moeda(subtotalOriginal, moedaCotacao),
@@ -869,14 +938,10 @@ export async function gerarPDFCotacao(
   resumoY += 7;
 
   if (descontoTotal > 0) {
-    pdf.setTextColor(...COR.desconto);
+    pdf.setTextColor(...COR.vermelho);
     pdf.setFont("helvetica", "bold");
 
-    pdf.text(
-      "Desconto total",
-      xResumo + 5,
-      resumoY
-    );
+    pdf.text("Desconto total", xResumo + 5, resumoY);
 
     pdf.text(
       `- ${moeda(descontoTotal, moedaCotacao)}`,
@@ -901,11 +966,7 @@ export async function gerarPDFCotacao(
   pdf.setFontSize(10);
   pdf.setTextColor(...COR.bordo);
 
-  pdf.text(
-    "TOTAL",
-    xResumo + 5,
-    resumoY + 4
-  );
+  pdf.text("TOTAL", xResumo + 5, resumoY + 4);
 
   pdf.text(
     moeda(totalPagar, moedaCotacao),
@@ -917,7 +978,7 @@ export async function gerarPDFCotacao(
   y += alturaResumo + 7;
 
   // =====================================================
-  // 12. OBSERVAÇÕES
+  // 11. OBSERVAÇÕES
   // =====================================================
 
   if (dados.notes?.trim()) {
@@ -926,19 +987,13 @@ export async function gerarPDFCotacao(
       larguraUtil - 4
     );
 
-    verificarEspaco(
-      observacoes.length * 4 + 14
-    );
+    verificarEspaco(observacoes.length * 4 + 14);
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(10);
     pdf.setTextColor(...COR.bordo);
 
-    pdf.text(
-      "OBSERVACOES",
-      MARGEM,
-      y
-    );
+    pdf.text("OBSERVACOES", MARGEM, y);
 
     y += 6;
 
@@ -946,17 +1001,13 @@ export async function gerarPDFCotacao(
     pdf.setFontSize(9);
     pdf.setTextColor(...COR.cinza);
 
-    pdf.text(
-      observacoes,
-      MARGEM,
-      y
-    );
+    pdf.text(observacoes, MARGEM, y);
 
     y += observacoes.length * 4 + 7;
   }
 
   // =====================================================
-  // 13. VALIDADE
+  // 12. MENSAGEM DE VALIDADE
   // =====================================================
 
   const mensagem = dados.validUntil
@@ -968,9 +1019,7 @@ export async function gerarPDFCotacao(
     larguraUtil
   );
 
-  verificarEspaco(
-    mensagemLinhas.length * 4 + 10
-  );
+  verificarEspaco(mensagemLinhas.length * 4 + 10);
 
   pdf.setFont("helvetica", "italic");
   pdf.setFontSize(8);
@@ -986,17 +1035,48 @@ export async function gerarPDFCotacao(
   y += mensagemLinhas.length * 4 + 10;
 
   // =====================================================
-  // 14. CARIMBO
+  // 13. CARIMBO — ROTAÇÃO DE 30 GRAUS
   // =====================================================
 
   const larguraCarimbo = 45;
   const alturaCarimbo = 29;
+  const rotacaoCarimbo = 30;
+
+  // =====================================================
+  // 14. FORMAS DE PAGAMENTO
+  // =====================================================
+
+  const alturaPagamento = 28;
+
+  // Distância vertical pretendida entre o carimbo
+  // e as formas de pagamento: 55 mm = 5,5 cm.
+
+  const distanciaCarimboPagamento = 55;
+
+  // Reservar o espaço total antes de desenhar os elementos.
+  // Assim, o carimbo e as formas de pagamento permanecem
+  // juntos na mesma página.
+
+  const espacoCarimbo =
+    imagemCarimbo ? alturaCarimbo : 0;
+
+  const espacoEntreCarimboPagamento =
+    imagemCarimbo ? distanciaCarimboPagamento : 0;
+
+  verificarEspaco(
+    espacoCarimbo +
+    espacoEntreCarimboPagamento +
+    alturaPagamento +
+    8
+  );
+
+  // =====================================================
+  // 14.1. INSERIR CARIMBO
+  // =====================================================
+
+  let carimboInserido = false;
 
   if (imagemCarimbo) {
-    if (y + alturaCarimbo > alturaPagina - LIMITE_RODAPE) {
-      novaPagina();
-    }
-
     const xCarimbo =
       (larguraPagina - larguraCarimbo) / 2;
 
@@ -1010,15 +1090,135 @@ export async function gerarPDFCotacao(
         xCarimbo,
         y,
         larguraCarimbo,
-        alturaCarimbo
+        alturaCarimbo,
+        undefined,
+        "FAST",
+        rotacaoCarimbo
       );
+
+      carimboInserido = true;
     } catch (error) {
-      console.error(
-        "Erro ao inserir carimbo:",
-        error
-      );
+      console.error("Erro ao inserir carimbo:", error);
     }
   }
+
+  // =====================================================
+  // 14.2. ESPAÇAMENTO DE 5,5 CM
+  // =====================================================
+
+  if (carimboInserido) {
+    y += alturaCarimbo;
+
+    // 55 mm = 5,5 cm abaixo do carimbo.
+    y += distanciaCarimboPagamento;
+  }
+
+  // =====================================================
+  // 14.3. FORMAS DE PAGAMENTO
+  // =====================================================
+
+  verificarEspaco(alturaPagamento + 5);
+
+  y += 3;
+
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(8);
+  pdf.setTextColor(...COR.bordo);
+
+  pdf.text(
+    "FORMAS DE PAGAMENTO",
+    larguraPagina / 2,
+    y,
+    { align: "center" }
+  );
+
+  y += 5;
+
+  const larguraBloco = larguraUtil / 3;
+  const alturaImagemPagamento = 9;
+
+  const pagamentos = [
+    {
+      nome: "M-Pesa",
+      numero: "(+258) 84xxxxxxxx",
+      imagem: imagemMPesa,
+    },
+    {
+      nome: "e-Mola",
+      numero: "(+258) 86xxxxxxxx",
+      imagem: imagemEmola,
+    },
+    {
+      nome: "Dinheiro vivo",
+      numero: "Pagamento em numerário",
+      imagem: null,
+    },
+  ];
+
+  pagamentos.forEach((pagamento, indice) => {
+    const centroX =
+      MARGEM + larguraBloco * indice + larguraBloco / 2;
+
+    if (pagamento.imagem) {
+      try {
+        const props = pdf.getImageProperties(pagamento.imagem);
+
+        const escala = Math.min(
+          23 / props.width,
+          alturaImagemPagamento / props.height
+        );
+
+        const largura = props.width * escala;
+        const altura = props.height * escala;
+
+        pdf.addImage(
+          pagamento.imagem,
+          props.fileType,
+          centroX - largura / 2,
+          y,
+          largura,
+          altura
+        );
+      } catch (error) {
+        console.error(
+          `Erro ao inserir imagem de pagamento ${pagamento.nome}:`,
+          error
+        );
+      }
+    } else {
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(9);
+      pdf.setTextColor(...COR.bordo);
+
+      pdf.text("DINHEIRO", centroX, y + 6, {
+        align: "center",
+      });
+    }
+
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7);
+    pdf.setTextColor(...COR.escuro);
+
+    pdf.text(
+      pagamento.nome,
+      centroX,
+      y + 13,
+      { align: "center" }
+    );
+
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(6.5);
+    pdf.setTextColor(...COR.cinza);
+
+    pdf.text(
+      pagamento.numero,
+      centroX,
+      y + 18,
+      { align: "center" }
+    );
+  });
+
+  y += 23;
 
   // =====================================================
   // 15. RODAPÉ EM TODAS AS PÁGINAS
@@ -1026,11 +1226,7 @@ export async function gerarPDFCotacao(
 
   const totalPaginas = pdf.getNumberOfPages();
 
-  for (
-    let pagina = 1;
-    pagina <= totalPaginas;
-    pagina++
-  ) {
+  for (let pagina = 1; pagina <= totalPaginas; pagina++) {
     pdf.setPage(pagina);
     adicionarRodape();
   }
@@ -1039,7 +1235,5 @@ export async function gerarPDFCotacao(
   // 16. GUARDAR PDF
   // =====================================================
 
-  pdf.save(
-    `Cotacao-${dados.quoteNumber}.pdf`
-  );
+  pdf.save(`Cotacao-${dados.quoteNumber}.pdf`);
 }

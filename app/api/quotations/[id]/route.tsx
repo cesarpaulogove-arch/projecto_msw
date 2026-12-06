@@ -1,73 +1,48 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getClientSession } from "@/lib/client-session";
+import { verificarSessaoGestor } from "@/lib/auth-gestor";
 
 interface RouteParams {
-  params: Promise<{
-    id: string;
-  }>;
+  params: Promise<{ id: string }>;
 }
 
-const estadosPermitidos = [
+type QuotationStatus =
+  | "RASCUNHO"
+  | "EMITIDA"
+  | "ACEITE"
+  | "REJEITADA"
+  | "EXPIRADA";
+
+type CustomerType = "INDIVIDUAL" | "COMPANY";
+
+const estadosPermitidos: QuotationStatus[] = [
   "RASCUNHO",
   "EMITIDA",
   "ACEITE",
   "REJEITADA",
   "EXPIRADA",
-] as const;
+];
 
-type QuotationStatus =
-  (typeof estadosPermitidos)[number];
-
-// ==========================================
-// RESPOSTAS DE ERRO
-// ==========================================
-
-function erro(
-  mensagem: string,
-  status: number
-) {
+function erro(mensagem: string, status: number) {
   return NextResponse.json(
+    { success: false, error: mensagem },
     {
-      success: false,
-      error: mensagem,
-    },
-    { status }
+      status,
+      headers: { "Cache-Control": "no-store" },
+    }
   );
 }
 
-// ==========================================
-// TEXTO OPCIONAL
-// ==========================================
-
-function textoOpcional(
-  valor: unknown
-): string | null | undefined {
-  if (valor === undefined) return undefined;
-  if (valor === null) return null;
-
-  if (typeof valor !== "string") {
-    return undefined;
-  }
-
-  const resultado = valor.trim();
-
-  return resultado || null;
+function sucesso(dados: unknown, status = 200) {
+  return NextResponse.json(dados, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
 
-// ==========================================
-// VALIDAR EMAIL
-// ==========================================
-
-function validarEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-}
-
-// ==========================================
-// VALIDAR IDENTIFICADOR
-// ==========================================
-
-function validarId(id: string): boolean {
+function validarId(id: string) {
   return (
     typeof id === "string" &&
     id.trim().length > 0 &&
@@ -75,18 +50,45 @@ function validarId(id: string): boolean {
   );
 }
 
-// ==========================================
-// CAMPOS FINANCEIROS PROTEGIDOS
-// ==========================================
+function textoOpcional(
+  valor: unknown
+): string | null | undefined {
+  if (valor === undefined) return undefined;
+  if (valor === null) return null;
 
-const camposFinanceirosProtegidos = [
-  "total",
-  "subtotalOriginal",
-  "discountTotal",
-  "currency",
-  "items",
-  "validUntil",
-];
+  if (typeof valor !== "string") return undefined;
+
+  const resultado = valor.trim();
+  return resultado || null;
+}
+
+function validarEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+async function obterPermissoes() {
+  const [gestor, cliente] = await Promise.all([
+    verificarSessaoGestor(),
+    getClientSession(),
+  ]);
+
+  // Se existir sessão de gestor válida, prevalece a permissão administrativa.
+  if (gestor) {
+    return {
+      tipo: "GESTOR" as const,
+      userId: null,
+    };
+  }
+
+  if (cliente) {
+    return {
+      tipo: "CLIENTE" as const,
+      userId: cliente.userId,
+    };
+  }
+
+  return null;
+}
 
 // ==========================================
 // GET — CONSULTAR COTAÇÃO
@@ -100,71 +102,50 @@ export async function GET(
     const { id } = await params;
 
     if (!validarId(id)) {
-      return erro(
-        "Identificador da cotação inválido.",
-        400
-      );
+      return erro("Identificador da cotação inválido.", 400);
     }
 
-    const cotacao =
-      await prisma.quotation.findUnique({
-        where: { id },
+    const permissao = await obterPermissoes();
 
-        include: {
-          items: {
-            orderBy: {
-              id: "asc",
-            },
-          },
+    if (!permissao) {
+      return erro("Autenticação necessária.", 401);
+    }
+
+    const cotacao = await prisma.quotation.findFirst({
+      where: {
+        id,
+        ...(permissao.tipo === "CLIENTE"
+          ? { userId: permissao.userId }
+          : {}),
+      },
+      include: {
+        items: {
+          orderBy: { id: "asc" },
         },
-      });
+      },
+    });
 
     if (!cotacao) {
-      return erro(
-        "Cotação não encontrada.",
-        404
-      );
+      return erro("Cotação não encontrada.", 404);
     }
 
-    // ======================================
-    // RESUMO FINANCEIRO
-    // ======================================
-
-    return NextResponse.json({
+    return sucesso({
       success: true,
-
       quotation: cotacao,
-
       resumo: {
-        subtotalOriginal:
-          cotacao.subtotalOriginal.toString(),
-
-        descontoTotal:
-          cotacao.discountTotal.toString(),
-
-        total:
-          cotacao.total.toString(),
-
+        subtotalOriginal: cotacao.subtotalOriginal.toString(),
+        descontoTotal: cotacao.discountTotal.toString(),
+        total: cotacao.total.toString(),
         currency: cotacao.currency,
-
-        quantidadeItens:
-          cotacao.items.reduce(
-            (soma, item) =>
-              soma + item.quantity,
-            0
-          ),
+        quantidadeItens: cotacao.items.reduce(
+          (soma, item) => soma + item.quantity,
+          0
+        ),
       },
     });
   } catch (error) {
-    console.error(
-      "Erro ao consultar cotação:",
-      error
-    );
-
-    return erro(
-      "Não foi possível consultar a cotação.",
-      500
-    );
+    console.error("Erro ao consultar cotação:", error);
+    return erro("Não foi possível consultar a cotação.", 500);
   }
 }
 
@@ -180,95 +161,97 @@ export async function PATCH(
     const { id } = await params;
 
     if (!validarId(id)) {
-      return erro(
-        "Identificador da cotação inválido.",
-        400
-      );
+      return erro("Identificador da cotação inválido.", 400);
     }
 
-    // ======================================
-    // 1. VERIFICAR EXISTÊNCIA
-    // ======================================
+    const permissao = await obterPermissoes();
 
-    const cotacaoExistente =
-      await prisma.quotation.findUnique({
-        where: { id },
-
-        select: {
-          id: true,
-          status: true,
-          customerType: true,
-        },
-      });
-
-    if (!cotacaoExistente) {
-      return erro(
-        "Cotação não encontrada.",
-        404
-      );
+    if (!permissao) {
+      return erro("Autenticação necessária.", 401);
     }
 
-    // ======================================
-    // 2. RECEBER DADOS
-    // ======================================
+    const cotacao = await prisma.quotation.findFirst({
+      where: {
+        id,
+        ...(permissao.tipo === "CLIENTE"
+          ? { userId: permissao.userId }
+          : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        customerType: true,
+      },
+    });
+
+    if (!cotacao) {
+      return erro("Cotação não encontrada.", 404);
+    }
+
+    // O cliente só pode editar uma cotação ainda em rascunho.
+    if (
+      permissao.tipo === "CLIENTE" &&
+      cotacao.status !== "RASCUNHO"
+    ) {
+      return erro(
+        "Só é possível actualizar uma cotação que esteja em rascunho.",
+        409
+      );
+    }
 
     let dados: Record<string, unknown>;
 
     try {
-      dados = await request.json();
+      const body: unknown = await request.json();
+
+      if (
+        !body ||
+        typeof body !== "object" ||
+        Array.isArray(body)
+      ) {
+        return erro("Dados enviados inválidos.", 400);
+      }
+
+      dados = body as Record<string, unknown>;
     } catch {
-      return erro(
-        "Dados enviados inválidos.",
-        400
-      );
+      return erro("Dados enviados inválidos.", 400);
     }
 
-    if (
-      !dados ||
-      typeof dados !== "object" ||
-      Array.isArray(dados)
-    ) {
+    const camposPermitidosGestor = [
+      "customerName",
+      "company",
+      "phone",
+      "email",
+      "address",
+      "notes",
+      "customerType",
+      "nuit",
+      "status",
+    ];
+
+    // O cliente só pode alterar endereço e observações.
+    const camposPermitidosCliente = [
+      "address",
+      "notes",
+    ];
+
+    const camposPermitidos =
+      permissao.tipo === "GESTOR"
+        ? camposPermitidosGestor
+        : camposPermitidosCliente;
+
+    const camposRecebidos = Object.keys(dados);
+
+    const campoNaoPermitido = camposRecebidos.find(
+      (campo) => !camposPermitidos.includes(campo)
+    );
+
+    if (campoNaoPermitido) {
       return erro(
-        "Dados enviados inválidos.",
-        400
+        `Não tem autorização para alterar o campo ${campoNaoPermitido}.`,
+        403
       );
     }
-
-    // ======================================
-    // 3. PROTEGER CAMPOS FINANCEIROS
-    // ======================================
-
-    const campoFinanceiroEnviado =
-      camposFinanceirosProtegidos.find(
-        (campo) =>
-          Object.prototype.hasOwnProperty.call(
-            dados,
-            campo
-          )
-      );
-
-    if (campoFinanceiroEnviado) {
-      return erro(
-        `O campo ${campoFinanceiroEnviado} não pode ser alterado directamente.`,
-        400
-      );
-    }
-
-    if (
-      Object.prototype.hasOwnProperty.call(
-        dados,
-        "originalUnitPrice"
-      )
-    ) {
-      return erro(
-        "Os preços históricos dos produtos não podem ser alterados.",
-        400
-      );
-    }
-
-    // ======================================
-    // 4. PREPARAR ACTUALIZAÇÃO
-    // ======================================
 
     const data: {
       customerName?: string;
@@ -277,177 +260,112 @@ export async function PATCH(
       email?: string | null;
       address?: string | null;
       notes?: string | null;
+      customerType?: CustomerType;
+      nuit?: string | null;
       status?: QuotationStatus;
     } = {};
 
-    // ======================================
-    // 5. NOME DO CLIENTE
-    // ======================================
-
+    // NOME — apenas gestor
     if (dados.customerName !== undefined) {
       if (
         typeof dados.customerName !== "string" ||
         dados.customerName.trim().length < 2 ||
         dados.customerName.trim().length > 150
       ) {
-        return erro(
-          "Nome do cliente inválido.",
-          400
-        );
+        return erro("Nome do cliente inválido.", 400);
       }
 
-      data.customerName =
-        dados.customerName.trim();
+      data.customerName = dados.customerName.trim();
     }
 
-    // ======================================
-    // 6. EMPRESA
-    // ======================================
-
+    // EMPRESA — apenas gestor
     if (dados.company !== undefined) {
-      const company = textoOpcional(
-        dados.company
-      );
+      const company = textoOpcional(dados.company);
 
       if (
         company === undefined ||
-        (company && company.length > 150)
+        (company !== null && company.length > 150)
       ) {
-        return erro(
-          "Nome da empresa inválido.",
-          400
-        );
+        return erro("Nome da empresa inválido.", 400);
       }
 
       data.company = company;
     }
 
-    // ======================================
-    // 7. TELEFONE
-    // ======================================
-
+    // TELEFONE — apenas gestor
     if (dados.phone !== undefined) {
       if (
         typeof dados.phone !== "string" ||
         dados.phone.trim().replace(/\D/g, "").length < 9 ||
         dados.phone.trim().length > 40
       ) {
-        return erro(
-          "Contacto telefónico inválido.",
-          400
-        );
+        return erro("Contacto telefónico inválido.", 400);
       }
 
       data.phone = dados.phone.trim();
     }
 
-    // ======================================
-    // 8. EMAIL
-    // ======================================
-
+    // EMAIL — apenas gestor
     if (dados.email !== undefined) {
-      const email = textoOpcional(
-        dados.email
-      );
+      const email = textoOpcional(dados.email);
 
       if (
         email === undefined ||
-        (email && !validarEmail(email))
+        (email !== null && !validarEmail(email))
       ) {
-        return erro(
-          "Endereço de email inválido.",
-          400
-        );
+        return erro("Endereço de email inválido.", 400);
       }
 
       data.email = email;
     }
 
-    // ======================================
-    // 9. ENDEREÇO
-    // ======================================
-
+    // ENDEREÇO
     if (dados.address !== undefined) {
-      const address = textoOpcional(
-        dados.address
-      );
+      const address = textoOpcional(dados.address);
 
       if (
         address === undefined ||
-        (address && address.length > 500)
+        (address !== null && address.length > 500)
       ) {
-        return erro(
-          "Endereço inválido.",
-          400
-        );
+        return erro("Endereço inválido.", 400);
       }
 
       data.address = address;
     }
 
-    // ======================================
-    // 10. OBSERVAÇÕES
-    // ======================================
-
+    // OBSERVAÇÕES
     if (dados.notes !== undefined) {
-      const notes = textoOpcional(
-        dados.notes
-      );
+      const notes = textoOpcional(dados.notes);
 
       if (
         notes === undefined ||
-        (notes && notes.length > 2000)
+        (notes !== null && notes.length > 2000)
       ) {
-        return erro(
-          "Observações inválidas.",
-          400
-        );
+        return erro("Observações inválidas.", 400);
       }
 
       data.notes = notes;
     }
 
-    // ======================================
-    // 11. TIPO DE CLIENTE
-    // ======================================
-
+    // TIPO DE CLIENTE — apenas gestor
     if (dados.customerType !== undefined) {
       if (
         dados.customerType !== "INDIVIDUAL" &&
         dados.customerType !== "COMPANY"
       ) {
-        return erro(
-          "Tipo de cliente inválido.",
-          400
-        );
+        return erro("Tipo de cliente inválido.", 400);
       }
 
-      if (
-        dados.customerType !==
-        cotacaoExistente.customerType
-      ) {
-        return erro(
-          "O tipo de cliente não pode ser alterado nesta cotação.",
-          400
-        );
-      }
+      data.customerType = dados.customerType;
     }
 
-    // ======================================
-    // 12. NUIT
-    // ======================================
-
+    // NUIT — apenas gestor
     if (dados.nuit !== undefined) {
-      const nuit = textoOpcional(
-        dados.nuit
-      );
+      const nuit = textoOpcional(dados.nuit);
 
       if (
         nuit === undefined ||
-        (
-          nuit !== null &&
-          !/^\d{9}$/.test(nuit)
-        )
+        (nuit !== null && !/^\d{9}$/.test(nuit))
       ) {
         return erro(
           "NUIT inválido. Deve conter exactamente 9 dígitos.",
@@ -455,37 +373,31 @@ export async function PATCH(
         );
       }
 
-      if (
-        cotacaoExistente.customerType === "COMPANY" &&
-        nuit === null
-      ) {
+      const tipoFinal =
+        data.customerType ?? cotacao.customerType;
+
+      if (tipoFinal === "COMPANY" && nuit === null) {
         return erro(
           "O NUIT é obrigatório para clientes empresariais.",
           400
         );
       }
 
+      data.nuit = nuit;
+    }
+
+    // Garantir NUIT quando o gestor muda o tipo para empresa.
+    if (
+      data.customerType === "COMPANY" &&
+      dados.nuit === undefined
+    ) {
       return erro(
-        "O NUIT não pode ser alterado directamente nesta cotação.",
+        "Ao alterar o tipo para empresa, deve fornecer o NUIT.",
         400
       );
     }
 
-    // ======================================
-    // 13. VALIDADE AUTOMÁTICA
-    // ======================================
-
-    if (dados.validUntil !== undefined) {
-      return erro(
-        "A validade da cotação é automática e corresponde a 5 dias após a emissão.",
-        400
-      );
-    }
-
-    // ======================================
-    // 14. ESTADO
-    // ======================================
-
+    // ESTADO — apenas gestor
     if (dados.status !== undefined) {
       if (
         typeof dados.status !== "string" ||
@@ -493,19 +405,11 @@ export async function PATCH(
           dados.status as QuotationStatus
         )
       ) {
-        return erro(
-          "Estado da cotação inválido.",
-          400
-        );
+        return erro("Estado da cotação inválido.", 400);
       }
 
-      data.status =
-        dados.status as QuotationStatus;
+      data.status = dados.status as QuotationStatus;
     }
-
-    // ======================================
-    // 15. VERIFICAR SE EXISTEM ALTERAÇÕES
-    // ======================================
 
     if (Object.keys(data).length === 0) {
       return erro(
@@ -514,61 +418,33 @@ export async function PATCH(
       );
     }
 
-    // ======================================
-    // 16. ACTUALIZAR COTAÇÃO
-    // ======================================
-
-    const cotacaoActualizada =
-      await prisma.quotation.update({
-        where: { id },
-
-        data,
-
-        include: {
-          items: {
-            orderBy: {
-              id: "asc",
-            },
-          },
+    // Campos financeiros, itens, validade e userId nunca são aceites.
+    const cotacaoActualizada = await prisma.quotation.update({
+      where: { id },
+      data,
+      include: {
+        items: {
+          orderBy: { id: "asc" },
         },
-      });
+      },
+    });
 
-    // ======================================
-    // 17. RESPOSTA
-    // ======================================
-
-    return NextResponse.json({
+    return sucesso({
       success: true,
-
-      message:
-        "Cotação actualizada com sucesso.",
-
+      message: "Cotação actualizada com sucesso.",
       quotation: cotacaoActualizada,
-
       resumo: {
         subtotalOriginal:
           cotacaoActualizada.subtotalOriginal.toString(),
-
         descontoTotal:
           cotacaoActualizada.discountTotal.toString(),
-
-        total:
-          cotacaoActualizada.total.toString(),
-
-        currency:
-          cotacaoActualizada.currency,
+        total: cotacaoActualizada.total.toString(),
+        currency: cotacaoActualizada.currency,
       },
     });
   } catch (error) {
-    console.error(
-      "Erro ao actualizar cotação:",
-      error
-    );
-
-    return erro(
-      "Não foi possível actualizar a cotação.",
-      500
-    );
+    console.error("Erro ao actualizar cotação:", error);
+    return erro("Não foi possível actualizar a cotação.", 500);
   }
 }
 
@@ -584,36 +460,30 @@ export async function DELETE(
     const { id } = await params;
 
     if (!validarId(id)) {
+      return erro("Identificador da cotação inválido.", 400);
+    }
+
+    // Apenas gestores podem eliminar cotações.
+    const gestor = await verificarSessaoGestor();
+
+    if (!gestor) {
       return erro(
-        "Identificador da cotação inválido.",
-        400
+        "Não tem autorização para eliminar cotações.",
+        403
       );
     }
 
-    // ======================================
-    // 1. CONSULTAR COTAÇÃO
-    // ======================================
-
-    const cotacao =
-      await prisma.quotation.findUnique({
-        where: { id },
-
-        select: {
-          id: true,
-          status: true,
-        },
-      });
+    const cotacao = await prisma.quotation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+      },
+    });
 
     if (!cotacao) {
-      return erro(
-        "Cotação não encontrada.",
-        404
-      );
+      return erro("Cotação não encontrada.", 404);
     }
-
-    // ======================================
-    // 2. PROTEGER COTAÇÕES ACEITES
-    // ======================================
 
     if (cotacao.status === "ACEITE") {
       return erro(
@@ -622,33 +492,16 @@ export async function DELETE(
       );
     }
 
-    // ======================================
-    // 3. ELIMINAR COTAÇÃO
-    // ======================================
-
     await prisma.quotation.delete({
       where: { id },
     });
 
-    // ======================================
-    // 4. RESPOSTA
-    // ======================================
-
-    return NextResponse.json({
+    return sucesso({
       success: true,
-
-      message:
-        "Cotação eliminada com sucesso.",
+      message: "Cotação eliminada com sucesso.",
     });
   } catch (error) {
-    console.error(
-      "Erro ao eliminar cotação:",
-      error
-    );
-
-    return erro(
-      "Não foi possível eliminar a cotação.",
-      500
-    );
+    console.error("Erro ao eliminar cotação:", error);
+    return erro("Não foi possível eliminar a cotação.", 500);
   }
 }

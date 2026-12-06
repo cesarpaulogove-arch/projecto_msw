@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -7,7 +6,6 @@ import {
   ShoppingCart,
   Plus,
   Minus,
-  Check,
   Package,
   Tag,
 } from "lucide-react";
@@ -59,7 +57,6 @@ export default function ProductDetails({
   const [quantidadeDigitada, setQuantidadeDigitada] =
     useState(String(quantidade));
 
-  // Sincronizar o campo com as alterações do carrinho.
   useEffect(() => {
     setQuantidadeDigitada(String(quantidade));
   }, [quantidade]);
@@ -70,14 +67,11 @@ export default function ProductDetails({
       maximumFractionDigits: 2,
     });
 
-  // ADICIONAR UMA UNIDADE.
   function aumentarQuantidade() {
     if (!disponivel) return;
-
     adicionar(product);
   }
 
-  // DIMINUIR UMA UNIDADE.
   function diminuirQuantidade() {
     if (quantidade <= 0) return;
 
@@ -89,9 +83,7 @@ export default function ProductDetails({
     atualizarQuantidade(product.id, quantidade - 1);
   }
 
-  // ACTUALIZAR A QUANTIDADE DIGITADA.
   function alterarQuantidadeDigitada(valor: string) {
-    // Permitir apagar temporariamente o campo durante a edição.
     if (!/^\d*$/.test(valor)) return;
 
     setQuantidadeDigitada(valor);
@@ -119,7 +111,6 @@ export default function ProductDetails({
     }
   }
 
-  // VALIDAR O CAMPO QUANDO O CLIENTE TERMINAR A EDIÇÃO.
   function confirmarQuantidadeDigitada() {
     const novaQuantidade = Number(quantidadeDigitada);
 
@@ -156,23 +147,19 @@ export default function ProductDetails({
   return (
     <section className="flex h-full w-full min-w-0 flex-col">
 
-      {/* CATEGORIA E PROMOÇÃO */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-50 px-3 py-1.5 text-xs font-bold text-cyan-700">
-          <Tag size={13} />
-          {product.category}
-        </span>
-
-        {product.promotion && (
-          <span className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600">
+      {/* PROMOÇÃO */}
+      {product.promotion && (
+        <div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600">
+            <Tag size={13} />
             Em promoção
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* NOME DO PRODUTO */}
-      <div className="mt-4">
-        <h1 className="text-2xl font-extrabold leading-snug text-[#071B2D] sm:text-3xl lg:text-4xl">
+      <div className="mt-3">
+        <h1 className="text-xl font-extrabold leading-snug text-[#071B2D] sm:text-2xl">
           {product.name}
         </h1>
 
@@ -187,9 +174,9 @@ export default function ProductDetails({
       </div>
 
       {/* PREÇO */}
-      <div className="mt-6 border-y border-gray-100 py-5">
+      <div className="mt-5 border-y border-gray-100 py-4">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-3xl font-black tracking-tight text-[#071B2D] sm:text-4xl lg:text-5xl">
+          <span className="text-2xl font-black tracking-tight text-[#071B2D] sm:text-3xl">
             {formatarPreco(preco)} MT
           </span>
 
@@ -213,28 +200,18 @@ export default function ProductDetails({
         )}
       </div>
 
-      {/* DISPONIBILIDADE — SEM IVA */}
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-gray-500">
-          Estado do produto
-        </span>
-
-        {disponivel ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-green-50 px-3 py-2 text-xs font-bold text-green-700 sm:text-sm">
-            <Check size={15} />
-            Disponível
-          </span>
-        ) : (
+      {/* INDISPONIBILIDADE */}
+      {!disponivel && (
+        <div className="mt-5">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-2 text-xs font-bold text-red-600 sm:text-sm">
             <Package size={15} />
             Indisponível
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* ADICIONAR AO CARRINHO E QUANTIDADE */}
+      {/* CARRINHO E QUANTIDADE */}
       <div className="mt-7">
-
         {!disponivel ? (
           <button
             type="button"
@@ -269,8 +246,6 @@ export default function ProductDetails({
               sm:h-16
             "
           >
-
-            {/* DIMINUIR */}
             <button
               type="button"
               onClick={diminuirQuantidade}
@@ -284,7 +259,6 @@ export default function ProductDetails({
               <Minus size={20} />
             </button>
 
-            {/* CAMPO DE QUANTIDADE */}
             <div className="flex min-w-0 flex-1 flex-col items-center justify-center px-2">
               <input
                 type="number"
@@ -315,7 +289,6 @@ export default function ProductDetails({
               </span>
             </div>
 
-            {/* AUMENTAR */}
             <button
               type="button"
               onClick={aumentarQuantidade}
@@ -328,7 +301,6 @@ export default function ProductDetails({
             >
               <Plus size={20} />
             </button>
-
           </div>
         )}
       </div>

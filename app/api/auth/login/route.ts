@@ -213,8 +213,6 @@ export async function POST(request: NextRequest) {
         }
       );
 
-      // Limpar sessão anterior do cliente.
-
       response.cookies.set(
         CLIENT_SESSION_COOKIE,
         "",
@@ -257,7 +255,10 @@ export async function POST(request: NextRequest) {
 
     if (
       email &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      (
+        email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      )
     ) {
       return erro("Email inválido.", 400);
     }
@@ -294,15 +295,19 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 6. VERIFICAR PALAVRA-PASSE
+    // 6. VERIFICAR SE A CONTA ESTÁ ACTIVADA
     // =================================================
 
     if (!cliente.password) {
       return erro(
-        "Esta conta ainda não possui uma palavra-passe configurada. Contacta o suporte.",
-        401
+        "Esta conta ainda não foi activada. Cria uma palavra-passe para acederes à tua conta.",
+        403
       );
     }
+
+    // =================================================
+    // 7. VERIFICAR PALAVRA-PASSE
+    // =================================================
 
     const credenciaisValidas = await bcrypt.compare(
       password,
@@ -317,12 +322,7 @@ export async function POST(request: NextRequest) {
     }
 
     // =================================================
-    // 7. CRIAR SESSÃO DO CLIENTE
-    // =================================================
-
-
-    // =================================================
-    // 7. REGISTAR ACTIVIDADE E CRIAR SESSÃO
+    // 8. REGISTAR ACTIVIDADE
     // =================================================
 
     await prisma.userActivity.create({
@@ -333,10 +333,14 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    // =================================================
+    // 9. CRIAR SESSÃO DO CLIENTE
+    // =================================================
+
     const token = createClientSessionToken({
       id: cliente.id,
       phone: cliente.phone,
-      email: cliente.email,
+      email: cliente.email ?? "",
     });
 
     const response = NextResponse.json({
@@ -363,7 +367,9 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    // Limpar sessão anterior do gestor.
+    // =================================================
+    // 10. LIMPAR SESSÃO ANTERIOR DO GESTOR
+    // =================================================
 
     response.cookies.set(
       ADMIN_SESSION_COOKIE,
@@ -378,7 +384,6 @@ export async function POST(request: NextRequest) {
     );
 
     return response;
-
 
   } catch (error) {
     console.error("Erro no login:", error);

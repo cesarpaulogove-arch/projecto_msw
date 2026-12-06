@@ -50,8 +50,7 @@ export default function AuthForm() {
   const [form, setForm] = useState(INITIAL_FORM);
 
   const inputClass =
-    "w-full rounded-lg border border-gray-200 bg-white py-3 pl-11 pr-12 text-sm text-gray-900 placeholder:text-gray-400 opacity-100 outline-none transition focus:border-[#701F32] focus:ring-2 focus:ring-[#701F32]/10";
-
+  "block h-12 w-full appearance-none rounded-lg border border-gray-300 bg-white py-3 pl-11 pr-12 text-sm font-medium text-gray-900 placeholder:text-gray-500 placeholder:opacity-100 opacity-100 outline-none shadow-sm transition-colors focus:border-[#701F32] focus:bg-white focus:ring-2 focus:ring-[#701F32]/20 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-700 disabled:opacity-100";
   function atualizarCampo(
     campo: keyof typeof form,
     valor: string
@@ -585,7 +584,7 @@ function validarRegisto() {
                         ? "Ocultar palavra-passe"
                         : "Mostrar palavra-passe"
                     }
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-900"
+                    className="absolute right-3 top-1/2 z-10 -translate-y-1/2 rounded-md p-1 text-gray-700 hover:bg-gray-100 hover:text-[#701F32] focus:outline-none focus:ring-2 focus:ring-[#701F32]/30"
                   >
                     {mostrarSenha ? (
                       <EyeOff size={19} />

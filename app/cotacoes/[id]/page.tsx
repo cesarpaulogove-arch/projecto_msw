@@ -11,7 +11,6 @@ import {
   Loader2,
   AlertCircle,
   FileText,
-  CalendarDays,
   User,
   Phone,
   Mail,
@@ -20,6 +19,7 @@ import {
   Hash,
   Tag,
   BadgePercent,
+  Banknote,
 } from "lucide-react";
 
 import {
@@ -232,8 +232,23 @@ function CotacaoConteudo() {
       setAGerarPDF(true);
       setErroPDF("");
 
-      await gerarPDFCotacao(cotacao as DadosPDFCotacao);
+      const dadosPDF: DadosPDFCotacao = {
+        ...cotacao,
+        items: cotacao.items.map((item) => ({
+          id: item.id,
+          productName: item.productName,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          originalUnitPrice: item.originalUnitPrice,
+          total: item.total,
+          imageUrl: item.productImage ?? null,
+        })),
+      };
+
+      await gerarPDFCotacao(dadosPDF);
     } catch (error) {
+      console.error("Erro ao gerar PDF:", error);
+
       setErroPDF(
         error instanceof Error
           ? error.message
@@ -435,9 +450,14 @@ function CotacaoConteudo() {
                 </p>
 
                 <p className="mt-1 text-sm text-white/90">
-                  Emitida: {formatarData(cotacao.createdAt)}
+                  Emissão: {formatarData(cotacao.createdAt)}
+                </p>
+
+                <p className="mt-1 text-sm text-white/90">
+                  Validade: {formatarData(cotacao.validUntil)}
                 </p>
               </div>
+
             </div>
           </header>
 
@@ -517,50 +537,31 @@ function CotacaoConteudo() {
                 </div>
               </div>
 
-              {/* INFORMAÇÃO DA COTAÇÃO */}
+              {/* INFORMAÇÃO DA EMPRESA */}
 
-              <div className="sm:text-right">
-                <h2 className="mb-4 flex items-center gap-2 font-bold text-slate-900 sm:justify-end">
-                  <CalendarDays
-                    size={18}
-                    style={{ color: CORES.bordo }}
-                  />
-                  Informação da cotação
+              <div>
+                <h2 className="mb-4 font-bold text-slate-900 sm:text-right">
+                  MSW BUSINESS, LDA
                 </h2>
 
-                <div className="space-y-3 text-sm text-slate-600">
-                  <p>
-                    Emissão:{" "}
-                    <span className="font-semibold text-slate-900">
-                      {formatarData(cotacao.createdAt)}
-                    </span>
+                <div className="space-y-3 text-sm text-slate-600 sm:text-right">
+                  <p className="flex items-center gap-2 sm:justify-end">
+                    <Phone size={15} className="shrink-0" />
+                    (+258) 844690449
                   </p>
 
-                  <p>
-                    Validade:{" "}
-                    <span className="font-semibold text-slate-900">
-                      {formatarData(cotacao.validUntil)}
-                    </span>
+                  <p className="flex items-center gap-2 sm:justify-end">
+                    <Hash size={15} className="shrink-0" />
+                    NUIT: 401620664
                   </p>
 
-                  <div className="flex items-start gap-2 sm:justify-end">
-                    <MapPin
-                      size={16}
-                      className="mt-0.5 shrink-0"
-                      style={{ color: CORES.cinza }}
-                    />
-
-                    <p className="text-left sm:text-right">
-                      <strong className="text-slate-900">
-                        Localização MSW BUSINESS
-                      </strong>
-                      <br />
-                      Alto-Maé, cruzamento entre a Av. Mário Nguabi e a Rua da Guiné,
-                      Maputo.
-                    </p>
-                  </div>
+                  <p className="flex items-center gap-2 sm:justify-end">
+                    <MapPin size={15} className="shrink-0" />
+                    Alto-Maé, Maputo – Moçambique
+                  </p>
                 </div>
               </div>
+
             </section>
 
             {/* PRODUTOS E SERVIÇOS */}
@@ -688,7 +689,7 @@ function CotacaoConteudo() {
                             )}
                           </td>
 
-                          {/* DESCONTO - VERMELHO */}
+                          {/* DESCONTO */}
 
                           <td className="px-3 py-4 text-right">
                             {preco.temPromocao ? (
@@ -721,55 +722,49 @@ function CotacaoConteudo() {
 
             {/* RESUMO FINANCEIRO */}
 
-              <section className="flex justify-end">
-                <div
-                  className="w-full max-w-sm space-y-3 rounded-xl border p-5"
-                  style={{
-                    borderColor: "#E5E5E5",
-                    backgroundColor: "#F7F7F7",
-                  }}
-                >
-                  {descontoTotal > 0 && (
-                    <>
-                      {/* SUBTOTAL ORIGINAL */}
+            <section className="flex justify-end">
+              <div
+                className="w-full max-w-sm space-y-3 rounded-xl border p-5"
+                style={{
+                  borderColor: "#E5E5E5",
+                  backgroundColor: "#F7F7F7",
+                }}
+              >
+                {descontoTotal > 0 && (
+                  <>
+                    <div className="flex justify-between gap-4 text-sm text-slate-600">
+                      <span>Subtotal original</span>
 
-                      <div className="flex justify-between gap-4 text-sm text-slate-600">
-                        <span>Subtotal original</span>
-
-                        <span className="font-semibold text-slate-900">
-                          {formatarMoeda(subtotalOriginal)}
-                        </span>
-                      </div>
-
-                      {/* DESCONTO TOTAL */}
-
-                      <div className="flex justify-between gap-4 text-sm text-red-600">
-                        <span className="flex items-center gap-2">
-                          <BadgePercent size={16} />
-                          Desconto total
-                        </span>
-
-                        <span className="font-bold">
-                          -{formatarMoeda(descontoTotal)}
-                        </span>
-                      </div>
-                    </>
-                  )}
-
-                  {/* TOTAL FINAL */}
-
-                  <div
-                    className="border-t pt-3"
-                    style={{ borderColor: CORES.cinza }}
-                  >
-                    <div className="flex items-center justify-between gap-4 text-lg font-black text-slate-900">
-                      <span>TOTAL FINAL</span>
-
-                      <span>{formatarMoeda(totalPromocional)}</span>
+                      <span className="font-semibold text-slate-900">
+                        {formatarMoeda(subtotalOriginal)}
+                      </span>
                     </div>
+
+                    <div className="flex justify-between gap-4 text-sm text-red-600">
+                      <span className="flex items-center gap-2">
+                        <BadgePercent size={16} />
+                        Desconto total
+                      </span>
+
+                      <span className="font-bold">
+                        -{formatarMoeda(descontoTotal)}
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                <div
+                  className="border-t pt-3"
+                  style={{ borderColor: CORES.cinza }}
+                >
+                  <div className="flex items-center justify-between gap-4 text-lg font-black text-slate-900">
+                    <span>TOTAL FINAL</span>
+
+                    <span>{formatarMoeda(totalPromocional)}</span>
                   </div>
                 </div>
-              </section>
+              </div>
+            </section>
 
             {/* OBSERVAÇÕES */}
 
@@ -791,7 +786,7 @@ function CotacaoConteudo() {
               </section>
             )}
 
-            {/* CARIMBO */}
+            {/* CARIMBO - INCLINADO 30 GRAUS */}
 
             <section className="w-full pt-6 text-center print:break-inside-avoid">
               <div className="mx-auto flex w-full justify-center">
@@ -800,10 +795,91 @@ function CotacaoConteudo() {
                   alt="Carimbo MSW BUSINESS"
                   width={220}
                   height={140}
-                  className="mx-auto block h-auto w-[180px] object-contain"
+                  className="mx-auto block h-auto w-[180px] rotate-[-30deg] object-contain"
                   priority
                   unoptimized
                 />
+              </div>
+            </section>
+
+            {/* FORMAS DE PAGAMENTO */}
+
+            <section className="border-t border-slate-200 pt-5 print:break-inside-avoid">
+              <h2
+                className="mb-5 text-center text-sm font-bold uppercase tracking-wide"
+                style={{ color: CORES.bordo }}
+              >
+                Formas de pagamento
+              </h2>
+
+              <div className="grid grid-cols-3 items-center gap-3">
+
+                {/* M-PESA */}
+
+                <div className="flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="flex h-12 items-center justify-center">
+                    <Image
+                      src="/mpesa.jpg"
+                      alt="M-Pesa"
+                      width={110}
+                      height={55}
+                      unoptimized
+                      className="h-11 w-auto max-w-[110px] object-contain"
+                    />
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-800">
+                    M-Pesa
+                  </p>
+
+                  <p className="text-[10px] text-slate-600">
+                    (+258) 84xxxxxxxx
+                  </p>
+                </div>
+
+                {/* E-MOLA */}
+
+                <div className="flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="flex h-12 items-center justify-center">
+                    <Image
+                      src="/emola.png"
+                      alt="e-Mola"
+                      width={110}
+                      height={55}
+                      unoptimized
+                      className="h-11 w-auto max-w-[110px] object-contain"
+                    />
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-800">
+                    e-Mola
+                  </p>
+
+                  <p className="text-[10px] text-slate-600">
+                    (+258) 86xxxxxxxx
+                  </p>
+                </div>
+
+                {/* DINHEIRO VIVO */}
+
+                <div className="flex flex-col items-center justify-center gap-2 text-center">
+                  <div className="flex h-12 items-center justify-center">
+                    <Banknote
+                      size={38}
+                      strokeWidth={1.5}
+                      style={{ color: CORES.bordo }}
+                    />
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-800">
+                    Dinheiro vivo
+                  </p>
+
+                  <p className="text-[10px] text-slate-600">
+                    Pagamento em numerário
+                  </p>
+                </div>
+
               </div>
             </section>
 
@@ -829,6 +905,7 @@ function CotacaoConteudo() {
                 Esta cotação é válida por 5 dias após a emissão.
               </p>
             </footer>
+
           </div>
         </article>
       </div>

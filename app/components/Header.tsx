@@ -46,14 +46,14 @@ export default function Header() {
             className="relative flex shrink-0 items-center"
             aria-label="MSW BUSINESS - Página inicial"
           >
-            <Image
-              src="/msw_logo.png"
-              alt="MSW BUSINESS"
-              width={200}
-              height={7}
-              priority
-              className="h-[100px] w-auto object-contain sm:h-[100px]"
-            />
+          <Image
+            src="/msw_logo.png"
+            alt="MSW BUSINESS"
+            width={200}
+            height={70}
+            priority
+            className="h-[60px] w-auto object-contain sm:h-[65px]"
+          />
           </Link>
 
           {/* PESQUISA DESKTOP */}
