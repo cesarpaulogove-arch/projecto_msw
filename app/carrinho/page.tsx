@@ -464,26 +464,6 @@ export default function CarrinhoPage() {
                 </p>
               )}
 
-              {/* FINALIZAR COMPRA */}
-              {podeFinalizar ? (
-                <Link
-                  href="/finalizar-encomenda"
-                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-5 py-3 font-bold text-white transition hover:bg-cyan-600"
-                >
-                  <ShoppingCart size={18} />
-                  Finalizar pedido
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  className="mt-6 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-gray-300 px-5 py-3 font-bold text-white"
-                >
-                  <ShoppingCart size={18} />
-                  Finalizar pedido
-                </button>
-              )}
-
               {temProdutoIndisponivel && (
                 <p className="mt-3 text-center text-xs text-red-500">
                   Remove ou desselecciona os produtos indisponíveis
@@ -512,8 +492,8 @@ export default function CarrinhoPage() {
               )}
 
               {/* HISTÓRICO DE COMPRAS */}
-              <Link
-                href="/historico-compras"
+             <Link
+                href="/minha-conta"
                 className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-600 px-5 py-3 font-bold text-cyan-700 transition hover:bg-cyan-50"
               >
                 <History size={18} />
