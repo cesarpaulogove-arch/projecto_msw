@@ -379,6 +379,18 @@ export async function gerarPDFCotacao(
     const precoUnitarioEfetivo =
       quantidade > 0 ? totalFinal / quantidade : precoFinal;
 
+    // Percentagem de desconto relativamente ao preço original
+    const descontoPercentual =
+      totalOriginal > 0
+        ? (desconto / totalOriginal) * 100
+        : 0;
+
+    // Valor descontado por unidade
+    const descontoUnitario =
+      quantidade > 0
+        ? desconto / quantidade
+        : 0;
+
     return {
       ...item,
       quantidade,
@@ -387,6 +399,8 @@ export async function gerarPDFCotacao(
       totalOriginal,
       totalFinal,
       desconto,
+      descontoPercentual,
+      descontoUnitario,
       temDesconto: desconto > 0,
     };
   });
@@ -529,7 +543,7 @@ export async function gerarPDFCotacao(
     pdf.setTextColor(...COR.cinza);
 
     pdf.text(
-      "WhatsApp: 864 018 233",
+      "Contacto: 864 018 233",
       larguraPagina / 2,
       rodapeY + 4,
       { align: "center" }
@@ -598,26 +612,27 @@ export async function gerarPDFCotacao(
       : "Pessoa individual";
 
   const dadosCliente = [
-    `Tipo de cliente: ${tipoCliente}`,
-    `Nome: ${textoSeguro(dados.customerName)}`,
+    "Dados do cliente",
     ...(tipoCliente === "Empresa"
       ? [
-          `Empresa: ${textoSeguro(dados.company)}`,
+          `${textoSeguro(dados.company)}`,
           `NUIT: ${textoSeguro(dados.nuit)}`,
         ]
       : []),
     `Telefone: ${textoSeguro(dados.phone)}`,
     `Email: ${textoSeguro(dados.email)}`,
     `Endereco: ${textoSeguro(dados.address)}`,
+    `Cotacao solicitada por: ${textoSeguro(dados.customerName)}`,
   ];
 
   const dadosLoja = [
     "MSW BUSINESS",
-    "WhatsApp: (+258)844 690 449",
-    "NUIT    :401620664",
-    "Localizacao: Alto-Mae, Maputo",
-    "Av. Mario Nguabi, cruzamento entre",
-    "a Rua da Guine.",
+    "NUIT       :401620664",
+    "Contacto   : (+258)844 690 449",
+    "Email      :   mswbusiness.info@gmail.com",
+    "Localizacao: Rua da Guine, Alto-Mae",
+    "Maputo - Mocambique",
+    
   ];
 
   pdf.setFillColor(...COR.claro);
@@ -743,15 +758,14 @@ export async function gerarPDFCotacao(
 
     const imagemProduto = imagensProdutos[indice];
 
+    // Altura suficiente para apresentar percentagem e valor
+    // descontado em duas linhas.
     const alturaLinha = Math.max(
-      18,
-      nomeProduto.length * 4 + 4
+      20,
+      nomeProduto.length * 4 + 6
     );
 
-    const alturaDesconto = item.temDesconto ? 5 : 0;
-
-    const alturaNecessaria =
-      alturaLinha + alturaDesconto + 7;
+    const alturaNecessaria = alturaLinha + 7;
 
     const limite = alturaPagina - LIMITE_RODAPE;
 
@@ -761,7 +775,9 @@ export async function gerarPDFCotacao(
       cabecalhoTabela();
     }
 
+    // -------------------------------------------------
     // IMAGEM DO PRODUTO
+    // -------------------------------------------------
 
     if (imagemProduto) {
       try {
@@ -802,7 +818,9 @@ export async function gerarPDFCotacao(
       }
     }
 
-    // Nome
+    // -------------------------------------------------
+    // NOME DO PRODUTO
+    // -------------------------------------------------
 
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(7);
@@ -810,7 +828,9 @@ export async function gerarPDFCotacao(
 
     pdf.text(nomeProduto, colunas.produto, y + 3);
 
-    // Quantidade
+    // -------------------------------------------------
+    // QUANTIDADE
+    // -------------------------------------------------
 
     pdf.text(
       String(item.quantidade),
@@ -819,7 +839,9 @@ export async function gerarPDFCotacao(
       { align: "center" }
     );
 
-    // Preço original
+    // -------------------------------------------------
+    // PREÇO ORIGINAL
+    // -------------------------------------------------
 
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(6.5);
@@ -832,25 +854,50 @@ export async function gerarPDFCotacao(
       { align: "right" }
     );
 
-    // Preço com desconto
+    // -------------------------------------------------
+    // PREÇO C/DESC.
+    // PERCENTAGEM + VALOR DESCONTADO POR UNIDADE
+    // -------------------------------------------------
 
-    pdf.setFont(
-      "helvetica",
-      item.temDesconto ? "bold" : "normal"
-    );
+    if (item.temDesconto) {
+      // Percentagem de desconto
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(7);
+      pdf.setTextColor(...COR.vermelho);
 
-    pdf.setTextColor(
-      ...(item.temDesconto ? COR.vermelho : COR.escuro)
-    );
+      pdf.text(
+        `${item.descontoPercentual.toFixed(2)}%`,
+        colunas.unitario,
+        y + 3,
+        { align: "right" }
+      );
 
-    pdf.text(
-      moeda(item.precoFinal, moedaCotacao),
-      colunas.unitario,
-      y + 3,
-      { align: "right" }
-    );
+      // Valor descontado por unidade
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(6);
 
-    // Total do produto
+      pdf.text(
+        `-${moeda(item.descontoUnitario, moedaCotacao)}`,
+        colunas.unitario,
+        y + 7,
+        { align: "right" }
+      );
+    } else {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7);
+      pdf.setTextColor(...COR.cinza);
+
+      pdf.text(
+        "--",
+        colunas.unitario,
+        y + 4,
+        { align: "right" }
+      );
+    }
+
+    // -------------------------------------------------
+    // TOTAL FINAL DO PRODUTO
+    // -------------------------------------------------
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(7);
@@ -863,24 +910,10 @@ export async function gerarPDFCotacao(
       { align: "right" }
     );
 
+    // Avançar para a linha seguinte
     y += alturaLinha;
 
-    // Desconto individual
-
-    if (item.temDesconto) {
-      pdf.setFont("helvetica", "bold");
-      pdf.setFontSize(7);
-      pdf.setTextColor(...COR.vermelho);
-
-      pdf.text(
-        `Desconto aplicado: - ${moeda(item.desconto, moedaCotacao)}`,
-        colunas.produto,
-        y
-      );
-
-      y += 4;
-    }
-
+    // Separador
     pdf.setDrawColor(...COR.cinzaMedio);
 
     pdf.line(
@@ -1048,14 +1081,7 @@ export async function gerarPDFCotacao(
 
   const alturaPagamento = 28;
 
-  // Distância vertical pretendida entre o carimbo
-  // e as formas de pagamento: 55 mm = 5,5 cm.
-
   const distanciaCarimboPagamento = 55;
-
-  // Reservar o espaço total antes de desenhar os elementos.
-  // Assim, o carimbo e as formas de pagamento permanecem
-  // juntos na mesma página.
 
   const espacoCarimbo =
     imagemCarimbo ? alturaCarimbo : 0;
@@ -1109,7 +1135,6 @@ export async function gerarPDFCotacao(
   if (carimboInserido) {
     y += alturaCarimbo;
 
-    // 55 mm = 5,5 cm abaixo do carimbo.
     y += distanciaCarimboPagamento;
   }
 
@@ -1140,7 +1165,7 @@ export async function gerarPDFCotacao(
   const pagamentos = [
     {
       nome: "M-Pesa",
-      numero: "(+258) 84xxxxxxxx",
+      numero: "(+258) 84",
       imagem: imagemMPesa,
     },
     {

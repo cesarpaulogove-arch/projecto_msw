@@ -610,7 +610,7 @@ function CotacaoConteudo() {
                         Desconto
                       </th>
                       <th className="px-3 py-3 text-right">
-                        Total final
+                        Total
                       </th>
                     </tr>
                   </thead>
@@ -674,12 +674,11 @@ function CotacaoConteudo() {
                           <td className="px-3 py-4 text-right">
                             {preco.temPromocao ? (
                               <div>
-                                <p className="text-xs text-slate-400 line-through">
-                                  {formatarMoeda(preco.precoOriginal)}
-                                </p>
+                             
 
                                 <p className="font-bold text-slate-800">
-                                  {formatarMoeda(preco.precoFinal)}
+                                 
+                                  {formatarMoeda(preco.precoOriginal)}
                                 </p>
                               </div>
                             ) : (
@@ -733,7 +732,7 @@ function CotacaoConteudo() {
                 {descontoTotal > 0 && (
                   <>
                     <div className="flex justify-between gap-4 text-sm text-slate-600">
-                      <span>Subtotal original</span>
+                      <span>Sub-Total</span>
 
                       <span className="font-semibold text-slate-900">
                         {formatarMoeda(subtotalOriginal)}
@@ -758,7 +757,7 @@ function CotacaoConteudo() {
                   style={{ borderColor: CORES.cinza }}
                 >
                   <div className="flex items-center justify-between gap-4 text-lg font-black text-slate-900">
-                    <span>TOTAL FINAL</span>
+                    <span>TOTAL</span>
 
                     <span>{formatarMoeda(totalPromocional)}</span>
                   </div>
