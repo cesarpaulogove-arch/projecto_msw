@@ -368,22 +368,6 @@ export default function ProductCard({
         )}
 
         {/* QUANTIDADE NO CARRINHO */}
-        {quantidadeNoCarrinho > 0 && (
-          <span
-            className="
-              absolute right-1 top-1 z-20
-              flex max-w-[75%] items-center gap-0.5
-              truncate rounded-full bg-green-600
-              px-1 py-0.5 text-[9px]
-              font-bold text-white
-              sm:right-2 sm:top-2 sm:gap-1
-              sm:px-2 sm:py-1 sm:text-[10px]
-            "
-          >
-            <Check size={9} />
-            {quantidadeNoCarrinho} no carrinho
-          </span>
-        )}
       </div>
 
       {/* INFORMAÇÕES DO PRODUTO */}
